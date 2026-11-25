@@ -111,7 +111,7 @@ serve(async (req) => {
       }
 
       const resendKey = Deno.env.get('RESEND_API_KEY')
-      const fromEmail = Deno.env.get('RESEND_FROM_EMAIL') ?? 'noreply@gogood.app'
+      const fromEmail = Deno.env.get('RESEND_FROM_EMAIL') ?? 'noreply@gogoodapp.com'
       if (!resendKey) return
 
       await fetch('https://api.resend.com/emails', {

@@ -203,50 +203,49 @@ export async function inviteMember(householdId: string, userId: string, email: s
   return { token: data.token };
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// Joining goes through the server so it always needs a real, unused invite.
+async function joinViaInvite(
+  args: { p_token: string } | { p_invite_id: string },
+): Promise<{ ok: boolean; error?: string; householdId?: string }> {
+  const { data, error } = await supabase.rpc('accept_household_invite', args);
+  if (error) {
+    const m = error.message ?? '';
+    if (m.includes('invite_not_found')) return { ok: false, error: 'This invite is not valid or has already been used.' };
+    if (m.includes('invite_expired')) return { ok: false, error: 'This invite has expired. Ask your household to send a new one.' };
+    if (m.includes('already_in_household') || error.code === '23505') {
+      return { ok: false, error: 'You are already in a household. Leave it first before joining another.' };
+    }
+    if (m.includes('household_full')) return { ok: false, error: 'This household already has two people.' };
+    return { ok: false, error: 'Could not join the household. Please try again.' };
+  }
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row?.household_id) return { ok: false, error: 'Could not join the household. Please try again.' };
+
+  await AsyncStorage.multiSet([
+    [HOUSEHOLD_KEY, row.household_id],
+    [HOUSEHOLD_NAME_KEY, row.household_name ?? ''],
+    [HOUSEHOLD_JOINED_AT_KEY, new Date().toISOString()],
+    [HOUSEHOLD_ROLE_KEY, 'member'],
+  ]);
+  return { ok: true, householdId: row.household_id };
+}
+
 export async function acceptInviteByToken(token: string, userId: string, userEmail: string): Promise<JoinResult> {
   const existing = await getMyHousehold(userId);
   if (existing) {
     return { ok: false, error: 'You are already in a household. Leave it first before joining another.' };
   }
 
-  const { data: invite } = await supabase
-    .from('household_invites')
-    .select('id, household_id, expires_at')
-    .eq('token', token.trim().toLowerCase())
-    .is('accepted_at', null)
-    .maybeSingle();
-
-  if (!invite) return { ok: false, error: 'This invite code is not valid or has already been used.' };
-
-  if (invite.expires_at && new Date(invite.expires_at) < new Date()) {
-    return { ok: false, error: `This invite code has expired. Ask your household to send a new one.` };
+  const code = token.trim().toLowerCase();
+  if (!UUID_RE.test(code)) {
+    return { ok: false, error: 'This invite code is not valid or has already been used.' };
   }
 
-  const { error } = await supabase.from('household_members').insert({
-    household_id: invite.household_id, user_id: userId, email: userEmail, role: 'member',
-  });
-
-  if (error) {
-    if (error.code === '23505') {
-      return { ok: false, error: 'You are already a member of this household.' };
-    }
-    if (error.message?.includes('household_full')) {
-      return { ok: false, error: 'This household already has two people.' };
-    }
-    return { ok: false, error: error.message };
-  }
-
-  await supabase.from('household_invites').update({ accepted_at: new Date().toISOString() }).eq('id', invite.id);
-  const { data: hhRow } = await supabase.from('households').select('name').eq('id', invite.household_id).single();
-
-  await AsyncStorage.multiSet([
-    [HOUSEHOLD_KEY, invite.household_id],
-    [HOUSEHOLD_NAME_KEY, hhRow?.name ?? ''],
-    [HOUSEHOLD_JOINED_AT_KEY, new Date().toISOString()],
-    [HOUSEHOLD_ROLE_KEY, 'member'],
-  ]);
-
-  return { ok: true, householdId: invite.household_id };
+  const joined = await joinViaInvite({ p_token: code });
+  if (!joined.ok) return { ok: false, error: joined.error };
+  return { ok: true, householdId: joined.householdId };
 }
 
 export async function acceptPendingInvite(invite: HouseholdInvite, userId: string, userEmail: string): Promise<MutationResult> {
@@ -259,28 +258,8 @@ export async function acceptPendingInvite(invite: HouseholdInvite, userId: strin
     return { ok: false, error: 'This invite has expired. Ask your household to send a new one.' };
   }
 
-  const { error } = await supabase.from('household_members').insert({
-    household_id: invite.householdId, user_id: userId, email: userEmail, role: 'member',
-  });
-
-  if (error) {
-    if (error.code === '23505') {
-      return { ok: false, error: 'You are already a member of this household.' };
-    }
-    if (error.message?.includes('household_full')) {
-      return { ok: false, error: 'This household already has two people.' };
-    }
-    return { ok: false, error: error.message };
-  }
-
-  await supabase.from('household_invites').update({ accepted_at: new Date().toISOString() }).eq('id', invite.id);
-
-  await AsyncStorage.multiSet([
-    [HOUSEHOLD_KEY, invite.householdId],
-    [HOUSEHOLD_NAME_KEY, invite.householdName ?? ''],
-    [HOUSEHOLD_JOINED_AT_KEY, new Date().toISOString()],
-    [HOUSEHOLD_ROLE_KEY, 'member'],
-  ]);
+  const joined = await joinViaInvite({ p_invite_id: invite.id });
+  if (!joined.ok) return { ok: false, error: joined.error };
 
   return { ok: true };
 }

@@ -24,17 +24,110 @@ const BROWSER_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Apple
 // Social sites give link-preview crawlers the title and caption without a login
 const PREVIEW_UA = 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)'
 
+// ── Safety: only fetch public web pages ──────────────────────────────────────
+// Users paste any link here, so never let it reach localhost, private networks,
+// or the cloud metadata address. Every redirect hop is checked too.
+
+const MAX_REDIRECTS = 5
+const MAX_BYTES = 3 * 1024 * 1024
+
+function ipv4Blocked(ip: string): boolean {
+  const p = ip.split('.').map(Number)
+  if (p.length !== 4 || p.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return true
+  const [a, b, c] = p
+  return a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) ||   // carrier-grade NAT
+    (a === 169 && b === 254) ||             // link-local + metadata
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+    (a === 198 && (b === 18 || b === 19))
+}
+
+function ipv6Blocked(ip: string): boolean {
+  const s = ip.toLowerCase().replace(/^\[|\]$/g, '')
+  if (s === '::' || s === '::1') return true
+  const mapped = s.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/)
+  if (mapped) return ipv4Blocked(mapped[1])
+  // IPv4 tucked inside IPv6 (::ffff:7f00:1, ::7f00:1, 64:ff9b::…): real recipe sites never need these
+  if (s.startsWith('::') || s.startsWith('64:ff9b:')) return true
+  return /^(fc|fd|fe8|fe9|fea|feb|ff)/.test(s)   // unique-local, link-local, multicast
+}
+
+const isIPv4 = (h: string) => /^\d+\.\d+\.\d+\.\d+$/.test(h)
+const isIPv6 = (h: string) => h.includes(':')
+
+async function assertPublicUrl(raw: string): Promise<URL> {
+  let u: URL
+  try { u = new URL(raw) } catch { throw new Error('blocked_url') }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('blocked_url')
+  if (u.port && u.port !== '80' && u.port !== '443') throw new Error('blocked_url')
+  if (u.username || u.password) throw new Error('blocked_url')
+
+  const host = u.hostname.toLowerCase().replace(/\.$/, '')
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
+      host.endsWith('.internal') || host === 'metadata.google.internal') {
+    throw new Error('blocked_url')
+  }
+  if (isIPv4(host)) { if (ipv4Blocked(host)) throw new Error('blocked_url'); return u }
+  if (isIPv6(host)) { if (ipv6Blocked(host)) throw new Error('blocked_url'); return u }
+  // Decimal / hex shorthand like http://2130706433 or http://0x7f.1
+  if (/^[0-9.]+$/.test(host) || /^0x/i.test(host)) throw new Error('blocked_url')
+
+  // Check where the name actually points
+  let addrs: string[] = []
+  try {
+    const [a4, a6] = await Promise.all([
+      Deno.resolveDns(host, 'A').catch(() => [] as string[]),
+      Deno.resolveDns(host, 'AAAA').catch(() => [] as string[]),
+    ])
+    addrs = [...a4, ...a6]
+  } catch { /* DNS lookup not available here: the hostname checks above still apply */ }
+  if (addrs.some(ip => (isIPv4(ip) ? ipv4Blocked(ip) : ipv6Blocked(ip)))) throw new Error('blocked_url')
+  return u
+}
+
+async function readCapped(res: Response): Promise<string> {
+  if (!res.body) return ''
+  const reader = res.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done || !value) break
+    total += value.byteLength
+    if (total > MAX_BYTES) { await reader.cancel().catch(() => {}); break }
+    chunks.push(value)
+  }
+  const all = new Uint8Array(Math.min(total, MAX_BYTES))
+  let off = 0
+  for (const c of chunks) { all.set(c, off); off += c.byteLength }
+  return new TextDecoder().decode(all)
+}
+
 async function fetchText(url: string, ua = BROWSER_UA): Promise<{ html: string; finalUrl: string }> {
-  const res = await fetch(url, {
-    headers: {
-      'User-Agent': ua,
-      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Accept-Language': 'en-US,en;q=0.9',
-    },
-    redirect: 'follow',
-    signal: AbortSignal.timeout(12000),
-  })
-  return { html: await res.text(), finalUrl: res.url || url }
+  const signal = AbortSignal.timeout(12000)
+  let current = url
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const target = await assertPublicUrl(current)
+    const res = await fetch(target.toString(), {
+      headers: {
+        'User-Agent': ua,
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      redirect: 'manual',
+      signal,
+    })
+    const loc = res.headers.get('location')
+    if (res.status >= 300 && res.status < 400 && loc) {
+      await res.body?.cancel().catch(() => {})
+      current = new URL(loc, target).toString()
+      continue
+    }
+    return { html: await readCapped(res), finalUrl: target.toString() }
+  }
+  throw new Error('too_many_redirects')
 }
 
 // ── HTML helpers ─────────────────────────────────────────────────────────────

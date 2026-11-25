@@ -33,6 +33,7 @@ import {
   CUISINE_OPTIONS, SPICE_OPTIONS, HOUSEHOLD_OPTIONS,
 } from '../lib/cooking-prefs';
 import { SHOW_STORE_ACCOUNTS } from '@/constants/features';
+import { SUPPORT_EMAIL } from '@/constants/legal';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -805,7 +806,7 @@ export function useAppDrawer() {
           ))}
           <Text style={[sharedStyles.fieldLabel, { marginTop: 16, color: colors.textSub }]}>Send Feedback</Text>
           <TouchableOpacity style={[sharedStyles.confirmBtn, { marginTop: 4 }]}
-            onPress={() => Linking.openURL('mailto:support@gogood.app?subject=Go Good Feedback')}>
+            onPress={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Go Good Feedback')}`)}>
             <Text style={sharedStyles.confirmBtnText}>Email us</Text>
           </TouchableOpacity>
           <TouchableOpacity style={sharedStyles.cancelBtn} onPress={() => setShowHelp(false)}>

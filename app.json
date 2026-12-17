@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "gogood",
+    "name": "Go Good",
     "slug": "gogood",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "gogood",
@@ -10,9 +10,13 @@
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.gogood.app",
+      "bundleIdentifier": "com.isaiaharroyo.gogood",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
+      },
+      "icon": {
+        "light": "./assets/images/icon.png",
+        "dark": "./assets/images/icon-dark.png"
       }
     },
     "android": {
@@ -31,7 +35,7 @@
         "android.permission.USE_FINGERPRINT",
         "android.permission.POST_NOTIFICATIONS"
       ],
-      "package": "com.gogood.app"
+      "package": "com.isaiaharroyo.gogood"
     },
     "web": {
       "output": "static",
@@ -62,14 +66,34 @@
       [
         "expo-splash-screen",
         {
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 220,
+          "resizeMode": "contain",
           "backgroundColor": "#FAF8F3",
           "dark": {
+            "image": "./assets/images/splash-icon-dark.png",
             "backgroundColor": "#141414"
           }
         }
       ],
       "expo-font",
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-web-browser",
+      [
+        "expo-share-intent",
+        {
+          "iosActivationRules": {
+            "NSExtensionActivationSupportsText": true,
+            "NSExtensionActivationSupportsWebURLWithMaxCount": 1,
+            "NSExtensionActivationSupportsWebPageWithMaxCount": 1
+          },
+          "iosShareExtensionName": "GoGoodShare",
+          "androidIntentFilters": [
+            "text/*"
+          ],
+          "iosShareExtensionDisplayName": "Go Good"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
@@ -81,6 +105,12 @@
         "projectId": "1850809f-3bec-4268-8130-0749c708d824"
       }
     },
-    "owner": "arroyoi"
+    "owner": "arroyoi",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/1850809f-3bec-4268-8130-0749c708d824"
+    }
   }
 }

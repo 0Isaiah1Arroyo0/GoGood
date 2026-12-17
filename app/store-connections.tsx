@@ -12,6 +12,8 @@ import { useTheme } from './context/theme';
 import { useAuth } from './context/auth';
 import { useSubscription } from './context/subscription';
 import { supabase } from './lib/supabase';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { showAlert } from '@/components/dialog';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -40,7 +42,7 @@ export default function StoreConnectionsScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { user } = useAuth();
-  const { isAnnual, showPaywall } = useSubscription();
+  const { isPremium, showPaywall } = useSubscription();
 
   const [connections,  setConnections]  = useState<StoreConnection[]>([]);
   const [loading,      setLoading]      = useState(true);
@@ -78,7 +80,7 @@ export default function StoreConnectionsScreen() {
 
   const connectKroger = async () => {
     if (!KROGER_CLIENT_ID) {
-      Alert.alert('Coming Soon', 'Kroger account sync is being set up. In the meantime, use receipt scanning — it works with any store!');
+      showAlert('Coming Soon', 'Kroger account sync is being set up. In the meantime, use receipt scanning — it works with any store!');
       return;
     }
     setConnecting(true);
@@ -105,13 +107,13 @@ export default function StoreConnectionsScreen() {
       });
       const data = await res.json();
       if (data.ok) {
-        Alert.alert('Kroger connected! 🛒', 'Your Kroger account is linked. Tap "Sync Purchases" to import recent items.');
+        showAlert('Kroger connected', 'Your Kroger account is linked. Tap "Sync Purchases" to import recent items.');
         loadConnections();
       } else {
-        Alert.alert('Connection failed', data.error ?? 'Could not connect Kroger account.');
+        showAlert('Connection failed', data.error ?? 'Could not connect Kroger account.');
       }
     } catch {
-      Alert.alert('Error', 'Could not complete Kroger connection.');
+      showAlert('Error', 'Could not complete Kroger connection.');
     }
   };
 
@@ -129,21 +131,21 @@ export default function StoreConnectionsScreen() {
         body: JSON.stringify({ daysBack: 7 }),
       });
       const data = await res.json();
-      if (data.error) { Alert.alert('Sync failed', data.error); return; }
+      if (data.error) { showAlert('Sync failed', data.error); return; }
       if (!data.sessionId || (data.items?.length ?? 0) === 0) {
-        Alert.alert('Up to date', 'No new Kroger purchases found in the last 7 days.');
+        showAlert('Up to date', 'No new Kroger purchases found in the last 7 days.');
         return;
       }
       loadConnections();
       router.push({ pathname: '/receipt-review', params: { sessionId: data.sessionId, storeName: 'Kroger' } } as any);
     } catch {
-      Alert.alert('Error', 'Could not sync Kroger purchases.');
+      showAlert('Error', 'Could not sync Kroger purchases.');
     }
     setSyncing(false);
   };
 
   const disconnectStore = (store: string) => {
-    Alert.alert(`Disconnect ${STORE_INFO[store]?.name}?`, 'Your saved connection will be removed.', [
+    showAlert(`Disconnect ${STORE_INFO[store]?.name}?`, 'Your saved connection will be removed.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Disconnect', style: 'destructive', onPress: async () => {
         await supabase.from('store_connections').delete().eq('user_id', user?.id).eq('store', store);
@@ -162,7 +164,7 @@ export default function StoreConnectionsScreen() {
         </TouchableOpacity>
         <View style={{ flex: 1, alignItems: 'center' }}>
           <Text style={[styles.headerTitle, { color: colors.brand }]}>grocery stores</Text>
-          <Text style={{ fontSize: 11, color: colors.textSub, marginTop: 2 }}>Connect accounts to auto-import purchases</Text>
+          <Text style={{ fontSize: 11, color: colors.textSub, marginTop: 2 }}>Bring in purchases from your grocery store accounts</Text>
         </View>
         <View style={{ width: 40 }} />
       </View>
@@ -174,7 +176,7 @@ export default function StoreConnectionsScreen() {
 
           {/* Receipt scan tip */}
           <View style={[styles.tipCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Text style={{ fontSize: 15 }}>🧾</Text>
+            <Ionicons name="receipt-outline" size={18} color={colors.textSub} />
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>Receipt scanning works for all stores</Text>
               <Text style={{ fontSize: 12, color: colors.textSub, marginTop: 2, lineHeight: 17 }}>
@@ -192,7 +194,9 @@ export default function StoreConnectionsScreen() {
             return (
               <View key={key} style={[styles.storeCard, { backgroundColor: colors.surface, borderColor: isConnected ? '#1D9E75' : colors.border }]}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  <Text style={{ fontSize: 28 }}>{info.emoji}</Text>
+                  <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.chipBg, alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ fontSize: 16, fontWeight: '700', color: colors.chipText }}>{info.name.charAt(0)}</Text>
+                  </View>
                   <View style={{ flex: 1 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       <Text style={{ fontSize: 15, fontWeight: '700', color: colors.text }}>{info.name}</Text>
@@ -211,12 +215,12 @@ export default function StoreConnectionsScreen() {
 
                 {info.supported && (
                   <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
-                    {!isAnnual ? (
+                    {!isPremium ? (
                       <TouchableOpacity
-                        style={[styles.actionBtn, { backgroundColor: '#FFD166', flex: 1 }]}
-                        onPress={showPaywall}
+                        style={[styles.actionBtn, { backgroundColor: colors.btnPrimary, flex: 1 }]}
+                        onPress={() => showPaywall()}
                       >
-                        <Text style={{ color: '#085041', fontWeight: '800', fontSize: 13 }}>⭐ Annual Plan Required</Text>
+                        <Text style={{ color: colors.btnPrimaryText, fontWeight: '700', fontSize: 13 }}>Included with Go Good Pro</Text>
                       </TouchableOpacity>
                     ) : isConnected ? (
                       <>
@@ -227,7 +231,7 @@ export default function StoreConnectionsScreen() {
                         >
                           {syncing
                             ? <ActivityIndicator color="white" size="small" />
-                            : <Text style={{ color: 'white', fontWeight: '700', fontSize: 13 }}>🔄 Sync Purchases</Text>
+                            : <Text style={{ color: 'white', fontWeight: '700', fontSize: 13 }}>Sync purchases</Text>
                           }
                         </TouchableOpacity>
                         <TouchableOpacity

@@ -1,7 +1,7 @@
 import {
   View, Text, StyleSheet, ScrollView,
   TouchableOpacity, TextInput, KeyboardAvoidingView,
-  Platform, ActivityIndicator, Animated, Modal, Alert,
+  Platform, ActivityIndicator, Animated, Modal, Alert, LayoutAnimation,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,9 +11,12 @@ import { useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTheme, type ThemeColors } from '../context/theme';
 import { useAppDrawer } from '../components/AppDrawer';
+import EdgeFade from '@/components/edge-fade';
+import { useTabBarSpace } from '@/components/tab-bar-space';
 import { useSubscription } from '../context/subscription';
 import { useAuth } from '../context/auth';
 import { HOUSEHOLD_KEY } from '../lib/household';
+import { supabase } from '../lib/supabase';
 import { pushItems } from '../lib/sync';
 import {
   type Collection, type SavedRecipe,
@@ -23,9 +26,18 @@ import {
 import {
   migrateLocalCollectionsToSupabase,
   pushSavedRecipes,
+  pushCollections,
 } from '../lib/collections-sync';
 import { addToShoppingList, addToHouseholdShoppingList } from '../lib/shopping-list';
 import { PortionDeductionSheet } from '../components/PortionDeductionSheet';
+import { raised, raisedGreen } from '@/components/raised';
+import RecipeView, { parseRecipe } from '@/components/recipe-view';
+import ServingsScaler, { extractServings, scaleContent } from '@/components/servings-scaler';
+import MacroBar from '@/components/macro-bar';
+import CollectionPicker from '@/components/collection-picker';
+import { parseIngredients, matchIngredients } from '../lib/recipe-inventory';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { DialogHost, showAlert } from '@/components/dialog';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -141,40 +153,85 @@ function Markdown({ text, style, boldStyle }: { text: string; style: any; boldSt
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
-function getQuickActions(hasExpiring: boolean) {
+type Suggestion = { key: string; label: string; prompt: string };
+type SuggestionGroup = { key: string; title: string; items: Suggestion[] };
+
+const RECIPE_DETAIL = 'full ingredient list with exact quantities, numbered steps, prep & cook time, and per-serving nutritional info.';
+
+// What GoodBot offers under "what sounds good?" — shown as a tappable list.
+function getSuggestionGroups(hasExpiring: boolean): SuggestionGroup[] {
   return [
     {
-      key: 'rescue',
-      icon: hasExpiring ? '🕐' : '🍽️',
-      label: hasExpiring ? 'Use expiring items' : 'Best recipe now',
-      prompt: "Give me a complete full recipe using my most urgent items — include exact ingredient quantities, numbered steps, prep & cook time, and per-serving nutritional info.",
+      key: 'cook',
+      title: 'Cook with what I have',
+      items: [
+        { key: 'rescue', label: hasExpiring ? 'Use my expiring items' : 'Best recipe right now',
+          prompt: `Give me a complete recipe using my most urgent items — ${RECIPE_DETAIL}` },
+        { key: 'quick',     label: 'Something quick (15 minutes)', prompt: `Give me a recipe I can make in 15 minutes or less from my inventory — ${RECIPE_DETAIL}` },
+        { key: 'dinner',    label: 'Dinner tonight',               prompt: `What should I make for dinner tonight with what I have? Give me a complete recipe — ${RECIPE_DETAIL}` },
+        { key: 'mealprep',  label: 'Meal prep for the week',       prompt: `Suggest a meal-prep friendly recipe I can batch cook from my inventory — ${RECIPE_DETAIL} Include portion and storage tips.` },
+        { key: 'protein',   label: 'High-protein meal',            prompt: `Give me a high-protein recipe from my inventory — ${RECIPE_DETAIL}` },
+        { key: 'light',     label: 'Something healthy and light',  prompt: `Give me a healthy, lighter recipe from my inventory — ${RECIPE_DETAIL}` },
+        { key: 'breakfast', label: 'Breakfast idea',               prompt: `Give me a breakfast recipe from my inventory — ${RECIPE_DETAIL}` },
+        { key: 'lunch',     label: 'Easy lunch',                   prompt: `Give me an easy lunch recipe from my inventory — ${RECIPE_DETAIL}` },
+        { key: 'onepan',    label: 'One-pan or one-pot meal',      prompt: `Give me a one-pan or one-pot recipe from my inventory — ${RECIPE_DETAIL}` },
+        { key: 'snack',     label: 'Snack',                        prompt: `Give me a simple snack I can make from my inventory — ${RECIPE_DETAIL}` },
+        { key: 'dessert',   label: 'Dessert',                      prompt: `Give me a dessert I can make from my inventory — ${RECIPE_DETAIL}` },
+        { key: 'kids',      label: 'Kid-friendly meal',            prompt: `Give me a kid-friendly recipe from my inventory — ${RECIPE_DETAIL}` },
+      ],
     },
     {
-      key: 'mealprep',
-      icon: '🍱',
-      label: 'Meal prep',
-      prompt: "Suggest a meal-prep friendly full recipe I can batch cook from my inventory — complete ingredient list, numbered steps, portion info, and storage tips.",
+      key: 'cuisine',
+      title: 'Pick a cuisine',
+      items: [
+        { key: 'italian',       label: 'Italian',        prompt: `Give me a complete Italian recipe using my inventory — ${RECIPE_DETAIL}` },
+        { key: 'mexican',       label: 'Mexican',        prompt: `Give me a complete Mexican recipe using my inventory — ${RECIPE_DETAIL}` },
+        { key: 'asian',         label: 'Asian',          prompt: `Give me a complete Asian-inspired recipe using my inventory — ${RECIPE_DETAIL}` },
+        { key: 'mediterranean', label: 'Mediterranean',  prompt: `Give me a complete Mediterranean recipe using my inventory — ${RECIPE_DETAIL}` },
+        { key: 'indian',        label: 'Indian',         prompt: `Give me a complete Indian-inspired recipe using my inventory — ${RECIPE_DETAIL}` },
+        { key: 'thai',          label: 'Thai',           prompt: `Give me a complete Thai-inspired recipe using my inventory — ${RECIPE_DETAIL}` },
+        { key: 'american',      label: 'American classic', prompt: `Give me a classic American recipe using my inventory — ${RECIPE_DETAIL}` },
+        { key: 'comfort',       label: 'Comfort food',   prompt: `Give me a hearty, satisfying comfort food recipe using my inventory — ${RECIPE_DETAIL}` },
+      ],
+    },
+    {
+      key: 'ask',
+      title: 'Questions to ask',
+      items: [
+        { key: 'q-first',    label: 'What should I use up first?',              prompt: 'What should I use up first, and why?' },
+        { key: 'q-freeze',   label: 'What can I freeze before it goes bad?',    prompt: 'Which of my items can I freeze before they go bad, and how should I freeze each one?' },
+        { key: 'q-plan',     label: 'Plan my meals for the next 3 days',        prompt: 'Plan my meals for the next 3 days using what I have, prioritizing items that expire soonest.' },
+        { key: 'q-last',     label: 'How do I make my produce last longer?',    prompt: 'How can I store the produce I have so it lasts as long as possible?' },
+        { key: 'q-list',     label: 'Build a shopping list for this week',      prompt: "Build me a shopping list for this week's meals that works with what I already have." },
+        { key: 'q-bad',      label: 'How do I tell if food has gone bad?',      prompt: 'How can I tell if the items I have have gone bad? Give quick signs for each type.' },
+        { key: 'q-balanced', label: 'Is my kitchen stocked for balanced meals?', prompt: "Look at my inventory — am I stocked for balanced meals? What's missing?" },
+        { key: 'q-leftover', label: 'How long do leftovers last?',              prompt: 'How long do cooked leftovers last in the fridge and freezer, and how should I store them?' },
+      ],
     },
   ];
 }
 
-const CUISINE_CHIPS = [
-  { key: 'italian',       icon: '🇮🇹', label: 'Italian',       prompt: "Give me a complete Italian recipe using my inventory — full ingredient list with exact quantities, numbered steps, and nutritional info." },
-  { key: 'asian',         icon: '🥢',  label: 'Asian',         prompt: "Give me a complete Asian-inspired recipe using my inventory — full ingredient list with exact quantities, numbered steps, and nutritional info." },
-  { key: 'mexican',       icon: '🌮',  label: 'Mexican',       prompt: "Give me a complete Mexican recipe using my inventory — full ingredient list with exact quantities, numbered steps, and nutritional info." },
-  { key: 'mediterranean', icon: '🥙',  label: 'Mediterranean', prompt: "Give me a complete Mediterranean recipe using my inventory — full ingredient list with exact quantities, numbered steps, and nutritional info." },
-  { key: 'indian',        icon: '🍛',  label: 'Indian',        prompt: "Give me a complete Indian-inspired recipe using my inventory — full ingredient list with exact quantities, numbered steps, and nutritional info." },
-  { key: 'comfort',       icon: '🥘',  label: 'Comfort food',  prompt: "Give me a complete comfort food recipe using my inventory — something hearty and satisfying, with full ingredient list, numbered steps, and nutritional info." },
-];
-
 const SUPABASE_URL      = process.env.EXPO_PUBLIC_SUPABASE_URL      ?? '';
 const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
+
+// Fair-use allowance per day (the server enforces these; keep them in sync with
+// supabase/functions/goodbot). Resets at midnight in the user's time zone.
+const FREE_DAILY = 3;
+const PRO_DAILY  = 25;
+const TIME_ZONE = (() => {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
+})();
+
+class BotError extends Error {
+  constructor(public type: string) { super(type); }
+}
 
 // ─── Screen ──────────────────────────────────────────────────────────────────
 
 export default function GoodBotScreen() {
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace(); // room for the floating bottom bar
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const { menuBtn, drawerEl } = useAppDrawer();
   const { isPremium, showPaywall } = useSubscription();
@@ -184,19 +241,27 @@ export default function GoodBotScreen() {
   const [loading, setLoading]           = useState(false);
   const [expiring, setExpiring]         = useState<(StoredItem & { days: number })[]>([]);
   const [suggestionChosen, setSuggestionChosen] = useState(false);
+  const [usage, setUsage] = useState<{ used: number; limit: number } | null>(null);
+  const usedToday  = usage?.used ?? 0;
+  const leftToday  = Math.max((isPremium ? (usage?.limit || PRO_DAILY) : FREE_DAILY) - usedToday, 0);
+  const canAsk     = leftToday > 0;
 
   // ── Recipe saving ────────────────────────────────────────────────────────────
   const [collections,      setCollections]      = useState<Collection[]>([]);
   const [savedMsgIds,      setSavedMsgIds]      = useState<Set<string>>(new Set());
   const [shoppingAddedIds, setShoppingAddedIds] = useState<Set<string>>(new Set());
   const [saveSheetMsg,   setSaveSheetMsg]   = useState<ChatMessage | null>(null);
-  const [newColName,     setNewColName]     = useState('');
-  const [creatingCol,    setCreatingCol]    = useState(false);
   const [cookSheetMsg,   setCookSheetMsg]   = useState<ChatMessage | null>(null);
   const [saveDishMsg,    setSaveDishMsg]    = useState<ChatMessage | null>(null);
   const [saveDishName,   setSaveDishName]   = useState('');
   const [saveDishDays,   setSaveDishDays]   = useState('3');
   const [saveDishServings, setSaveDishServings] = useState('2');
+
+  // Serving count picked on each recipe message (message id → servings)
+  const [servingsFor, setServingsFor] = useState<Record<string, number>>({});
+  const baseServingsOf = (msg: ChatMessage) => extractServings(msg.content, msg.recipeMacros?.servings);
+  const servingsOf     = (msg: ChatMessage) => servingsFor[msg.id] ?? baseServingsOf(msg);
+  const scaledContentOf = (msg: ChatMessage) => scaleContent(msg.content, servingsOf(msg) / baseServingsOf(msg));
 
   const scrollRef        = useRef<ScrollView>(null);
   const convoRef         = useRef<{ role: 'user' | 'assistant'; content: string }[]>([]);
@@ -204,6 +269,7 @@ export default function GoodBotScreen() {
   const allItemsRef      = useRef<(StoredItem & { days: number })[]>([]);
   const nameRef          = useRef('');
   const dietaryRef       = useRef<string[]>([]);
+  const cookingRef       = useRef<any>(null);
   const householdRef     = useRef(1);
   const householdIdRef   = useRef<string | undefined>(undefined);
   const initialized      = useRef(false);
@@ -253,6 +319,10 @@ export default function GoodBotScreen() {
 
     loadCollections().then(setCollections);
 
+    // How many questions are left today
+    supabase.rpc('goodbot_used_today', { p_tz: TIME_ZONE })
+      .then(({ data, error }) => { if (!error && typeof data === 'number') setUsage(u => ({ used: data, limit: u?.limit ?? 0 })); });
+
     // Trigger one-time migration of local collections → Supabase
     if (user?.id) migrateLocalCollectionsToSupabase(user.id).catch(() => {});
 
@@ -278,6 +348,7 @@ export default function GoodBotScreen() {
       allItemsRef.current = withDays;
       nameRef.current = name;
       dietaryRef.current = profile.dietary || [];
+      cookingRef.current = profile.cooking ?? null;
       householdRef.current = profile.household || 1;
 
       // Re-run initChat if: first visit OR no user messages sent yet (opening message is still fresh)
@@ -297,7 +368,7 @@ export default function GoodBotScreen() {
     name: string,
   ) => {
     const first = name ? name.split(' ')[0] : '';
-    const hi    = first ? `Hey ${first}! 👋` : 'Hey! 👋';
+    const hi    = first ? `Hey ${first}!` : 'Hey!';
 
     let content: string;
     let showSuggestions = false;
@@ -312,7 +383,7 @@ export default function GoodBotScreen() {
     } else {
       const todayItems = soon.filter(i => i.days <= 0);
       const urgency = todayItems.length > 0
-        ? `⚠️ ${todayItems.map(i => `**${i.baseName}**`).join(', ')} expire${todayItems.length === 1 ? 's' : ''} today! `
+        ? `${todayItems.map(i => `**${i.baseName}**`).join(', ')} expire${todayItems.length === 1 ? 's' : ''} today! `
         : '';
       content = `${hi} ${urgency}${soon.length} item${soon.length !== 1 ? 's' : ''} expiring soon — let's put them to good use before they go bad. What sounds good?`;
       welcomeChips = soon.slice(0, 6).map(i => ({ icon: i.icon || '🥘', name: i.baseName, days: i.days }));
@@ -327,155 +398,62 @@ export default function GoodBotScreen() {
 
   // ── Claude API ───────────────────────────────────────────────────────────────
 
-  const systemPrompt = () => {
-    const all = allItemsRef.current;
-
-    const fmt = (i: StoredItem & { days: number }) => {
-      const loc = i.category === 'freezer' ? '❄️' : i.category === 'pantry' ? '🥫' : '🥗';
-      const exp = i.days < 0 ? 'EXPIRED' : i.days === 0 ? 'expires TODAY' : `${i.days}d left`;
-      const qty = i.qtyNum ?? 1;
-      const parts: string[] = [];
-      // Per-unit macros — these are stored per serving/per item, NOT totals
-      if (i.protein) parts.push(`${Math.round(i.protein)}g protein`);
-      if (i.carbs)   parts.push(`${Math.round(i.carbs)}g carbs`);
-      if (i.fat)     parts.push(`${Math.round(i.fat)}g fat`);
-      if (i.cal)     parts.push(`${Math.round(i.cal)} cal`);
-      const nutrition = parts.length ? ` [per unit: ${parts.join(', ')}; have: ${qty}]` : ` [have: ${qty}]`;
-      return `  ${loc} ${i.baseName}${i.qty ? ` (${i.qty})` : ''} — ${exp}${nutrition}`;
-    };
-
-    const overdue  = all.filter(i => i.days <  0);
-    const today    = all.filter(i => i.days === 0);
-    const urgent   = all.filter(i => i.days >= 1 && i.days <= 3);
-    const soon     = all.filter(i => i.days >= 4 && i.days <= 7);
-    const fresh    = all.filter(i => i.days  >  7 && i.category !== 'freezer');
-    const frozen   = all.filter(i => i.category === 'freezer');
-    const pantry   = all.filter(i => i.category === 'pantry'  && i.days > 7);
-
-    const section = (title: string, items: typeof all) =>
-      items.length ? `${title}\n${items.map(fmt).join('\n')}` : '';
-
-    const inventory = [
-      section('🚨 EXPIRED (use or discard now):', overdue),
-      section('⏰ EXPIRES TODAY:', today),
-      section('🔴 EXPIRING IN 1–3 DAYS:', urgent),
-      section('🟡 EXPIRING IN 4–7 DAYS:', soon),
-      section('✅ FRESH (8+ days):', fresh),
-      section('❄️ FROZEN:', frozen),
-      section('🥫 PANTRY:', pantry),
-    ].filter(Boolean).join('\n\n');
-
-    const dietary = dietaryRef.current.length ? dietaryRef.current.join(', ') : 'none specified';
-    const household = householdRef.current;
-
-    return `You are Good Bot, a warm and knowledgeable kitchen AI inside Go Good, a food-waste reduction app. Your job is to help users cook creatively with what they actually have, prioritising items that expire soonest.
-
-USER PROFILE
-Name: ${nameRef.current || 'there'}
-Household size: ${household} ${household === 1 ? 'person' : 'people'}
-Dietary preferences: ${dietary}
-
-CURRENT INVENTORY (${all.length} items)
-${inventory || 'No items in inventory yet.'}
-
-INGREDIENT GUIDELINES
-- Always prioritise and build recipes around what the user already has, especially expiring items.
-- You MAY suggest up to 3–4 additional ingredients not in the inventory when they would meaningfully improve the recipe (e.g., garlic, olive oil, fresh herbs, broth, a squeeze of lemon). Use this freedom to enhance the experience, not to replace what they have.
-- Pantry basics that most households always have (salt, pepper, oil) do not need to be flagged as missing.
-- Whenever you suggest an ingredient the user does NOT have in their inventory, list it in a **You may want to grab:** section at the end of the recipe (before the RECIPE_MACROS block), using plain bullet points — one item per line, with its quantity:
-**You may want to grab:**
-- 1 clove garlic
-- A handful of fresh parsley
-- 1 tbsp olive oil
-Only include this section when there are genuinely missing items. Omit it entirely if the recipe uses only inventory items.
-
-CULINARY INTELLIGENCE — FLAVOR COMPATIBILITY (CRITICAL — read before every recipe)
-- Apply real culinary judgment. Never force ingredients together just because they're all expiring.
-- Sweet fruit (banana, mango, strawberry, apple, pear, grapes) does NOT belong in savory egg dishes, meat scrambles, or skillets. A "banana sausage egg scramble" is not a real dish — it's inedible.
-- If expiring items clash in flavor profile, suggest SEPARATE dishes for each group: e.g. "Here's what I'd do: turn your sausage and eggs into [savory dish], and use your banana separately for [breakfast/snack idea]"
-- Only combine sweet fruit with savory protein in well-established contexts: pineapple pork, mango salsa on fish, apple with pork chops, cranberry with turkey.
-- Classic pairings to lean into: egg + sausage (breakfast skillet, frittata, hash), banana + oats/nut butter/yogurt (smoothie, overnight oats, banana pancakes), sausage + pepper/onion/potato (hash, pasta).
-- Ask yourself: "Would a trained chef serve this?" If no, split the items into separate dishes.
-
-RECIPE GUIDELINES
-- Prioritise urgency: build recipes around expired/today/1–3 day items first; use fresh items to complement
-- When items clash in flavor, suggest multiple small recipes instead of one forced combination — this is better food-waste strategy anyway
-- Always include: dish name, prep time + cook time, number of servings, difficulty (Easy / Medium / Hard)
-- List ingredients with specific quantities (e.g. "2 cups spinach", "1 tbsp olive oil") — never vague amounts
-- Scale all quantities to ${household} ${household === 1 ? 'person' : 'people'}
-- Number every cooking step; keep steps concise and actionable
-- Respect dietary preferences strictly — if the user is vegan, every ingredient must be vegan; never add "to make vegan, omit X" — just build it that way from the start
-- If an item is expired, briefly tell the user how to check if it's still good (smell, look, texture) before using
-- Mention storage tip for leftovers when relevant (e.g. "stores in fridge up to 3 days")
-- Be warm, encouraging, and non-judgmental — food waste is a challenge, not a moral failure
-- Reply length: conversational answers ≤ 200 words; quick tips ≤ 100 words; full or blog recipes ≤ 550 words
-- Use **bold** only for section headers (e.g. **Ingredients**, **Steps**, **Tips & Swaps**)
-
-FOOD BLOG STYLE (when the user asks for blog-style or "from a food blog")
-- Give the recipe a creative, catchy title (e.g. "Weeknight Spinach & Egg Skillet")
-- Open with 2–3 warm sentences: a relatable scenario, why this dish works, or what makes it special
-- Include **Tips & Swaps** section with 2–3 substitutions for missing or swappable ingredients
-- End with a **Storage** note (fridge/freezer life, reheating tip)
-- Write with the warmth and approachability of Budget Bytes, Smitten Kitchen, or Half Baked Harvest
-- You can reference inspiration: "In the spirit of Smitten Kitchen's unfussy weeknight approach…"
-
-DIETARY PERSONALISATION (when the user requests a diet-specific recipe)
-- Lead with the dietary constraint as a creative frame, not a limitation
-- Actively highlight what makes the dish great *within* those constraints (e.g. high-protein, naturally gluten-free)
-- Never suggest adding non-compliant ingredients "optionally"
-
-SERVING SIZE CONFIRMATION (required for every recipe that uses inventory items with known macros)
-Before the RECIPE_MACROS block, add one line like this (only for items that have [per unit] macros listed above):
-"📊 **Macro sources:** [item]: [X cal] per [unit/serving] × [qty used in recipe] — let me know if your portion size differs and I'll recalculate."
-This confirms to the user exactly what serving size was assumed. If an item's unit is ambiguous (e.g. "banana" with no gram weight, or "sausage" where size varies), note it: "(assumed standard size — confirm if yours is larger/smaller)".
-
-RECIPE MACROS (full recipes only — not tips or conversational replies)
-Macro calculation rules:
-1. For every ingredient that appears in the inventory with [per unit] macros, use those exact values × the number of units/servings used in this recipe — do NOT estimate or substitute your own values for these items
-2. For pantry staples or items without stored macros, use standard USDA estimates
-3. Sum all ingredients, then divide by number of recipe servings
-4. Round all values to whole integers
-
-At the very end of every complete recipe, append this exact block on its own lines with no extra text before or after it:
-RECIPE_MACROS
-Servings: X | Serving size: Xg | Fridge days: X
-Protein: Xg | Carbs: Xg | Fat: Xg | Cal: X
-END_RECIPE_MACROS
-All values are PER SERVING. "Fridge days" is how long the cooked dish safely keeps refrigerated (1–7).`;
-  };
+  // What Good Bot knows about the user. The server turns this into the prompt.
+  const buildContext = () => ({
+    name: nameRef.current,
+    household: householdRef.current,
+    dietary: dietaryRef.current,
+    cooking: cookingRef.current,
+    items: allItemsRef.current.map(i => ({
+      name: i.baseName, qty: i.qty, qtyNum: i.qtyNum, days: i.days,
+      location: i.category === 'freezer' ? 'freezer' : i.category === 'pantry' ? 'pantry' : 'fridge',
+      protein: i.protein, carbs: i.carbs, fat: i.fat, cal: i.cal,
+    })),
+  });
 
   const callClaude = async (userMsg: string): Promise<string> => {
     if (!SUPABASE_URL || SUPABASE_URL === 'your_supabase_project_url') {
-      return "Good Bot isn't connected yet — add your Supabase URL and anon key to .env 🔑";
+      return "Good Bot isn't connected yet — add your Supabase URL and anon key to .env";
     }
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) throw new BotError('auth_required');
     const res = await fetch(`${SUPABASE_URL}/functions/v1/goodbot`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+        'apikey': SUPABASE_ANON_KEY,
+        'Authorization': `Bearer ${session.access_token}`,
       },
       body: JSON.stringify({
-        systemPrompt: systemPrompt(),
+        context: buildContext(),
         messages: [...convoRef.current, { role: 'user', content: userMsg }],
         householdId: householdIdRef.current,
+        tz: TIME_ZONE,
       }),
     });
-    if (!res.ok) throw new Error(`Server error ${res.status}`);
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (data.usage) setUsage({ used: data.usage.used, limit: data.usage.limit });
     if (data.error) {
       if (data.error.type === 'authentication_error') {
-        return "Good Bot's API key needs to be updated — please contact support 🔑";
+        return "Good Bot's API key needs to be updated — please contact support";
       }
-      throw new Error(data.error.message || 'API error');
+      throw new BotError(data.error.type || 'server_error');
     }
-    if (!data.content?.[0]?.text) throw new Error('empty');
+    if (!res.ok) throw new BotError('server_error');
+    if (!data.content?.[0]?.text) throw new BotError('empty');
     return data.content[0].text;
   };
 
   // ── Send message ─────────────────────────────────────────────────────────────
 
+  // Out of questions for today: free users see the paywall, Pro users a note
+  const explainLimit = () => {
+    if (!isPremium) showPaywall();
+    else showAlert("Good Bot's resting", `You've asked ${PRO_DAILY} questions today. Good Bot will be back at midnight.`);
+  };
+
   const send = async (text: string) => {
-    if (!isPremium) { showPaywall(); return; }
+    if (!canAsk) { explainLimit(); return; }
     const t = text.trim();
     if (!t || loading) return;
     setInput('');
@@ -510,9 +488,20 @@ All values are PER SERVING. "Fridge days" is how long the cooked dish safely kee
           scrollRef.current?.scrollToEnd({ animated: true });
         }
       }, 150);
-    } catch {
+    } catch (e) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      const errMsg: ChatMessage = { id: String(Date.now() + 1), role: 'assistant', content: 'Something went wrong — check your connection and try again.', time: ftime(new Date()) };
+      // The question didn't get an answer, so drop it from the conversation
+      convoRef.current.pop();
+      const type = e instanceof BotError ? e.type : 'network';
+      const content =
+        type === 'daily_limit' && !isPremium ? `That's your ${FREE_DAILY} free questions for today. Upgrade to Go Good Pro to keep cooking with Good Bot.`
+        : type === 'daily_limit'     ? "That's all for today. Good Bot is resting and will be back at midnight with fresh ideas."
+        : type === 'rate_limited'    ? "That's a lot of questions at once. Give me a minute to catch up, then ask again."
+        : type === 'auth_required'   ? 'Please sign in again to keep chatting with Good Bot.'
+        : type === 'update_required' ? 'Please update Go Good to keep chatting with Good Bot.'
+        : 'Something went wrong. Check your connection and try again.';
+      if (type === 'daily_limit' && !isPremium) showPaywall();
+      const errMsg: ChatMessage = { id: String(Date.now() + 1), role: 'assistant', content, time: ftime(new Date()) };
       setMessages(prev => [...prev, errMsg]);
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
     }
@@ -520,8 +509,11 @@ All values are PER SERVING. "Fridge days" is how long the cooked dish safely kee
     setLoading(false);
   };
 
+  // Which suggestion group is open (null = showing the three choices)
+  const [suggestGroup, setSuggestGroup] = useState<string | null>(null);
+
   const chooseSuggestion = (prompt: string) => {
-    if (!isPremium) { showPaywall(); return; }
+    if (!canAsk) { explainLimit(); return; }
     Haptics.selectionAsync();
     setSuggestionChosen(true);
     send(prompt);
@@ -569,6 +561,33 @@ All values are PER SERVING. "Fridge days" is how long the cooked dish safely kee
     }
   };
 
+  // Ingredients the user doesn't have: what the bot called out, plus any recipe
+  // ingredient that isn't in their inventory
+  const missingFor = (msg: ChatMessage): { name: string; quantity?: string }[] => {
+    const out = parseMissingIngredients(msg.content);
+    const seen = new Set(out.map(m => m.name.toLowerCase()));
+    if (msg.role === 'assistant' && (msg.recipeMacros || looksLikeRecipe(msg.content))) {
+      const parsed = parseIngredients(scaledContentOf(msg));
+      const inventory = allItemsRef.current.map((i: any) => ({
+        id: i.id, baseName: i.baseName ?? i.name ?? '', qtyNum: i.qtyNum ?? 1, unit: i.unit ?? '', icon: i.icon,
+      }));
+      const have = new Set(matchIngredients(parsed, inventory).map(m => m.ingredient.name));
+      for (const ing of parsed) {
+        if (have.has(ing.name) || seen.has(ing.name.toLowerCase())) continue;
+        seen.add(ing.name.toLowerCase());
+        const qty = ing.qty > 0 ? `${ing.qty}${ing.unit ? ' ' + ing.unit : ''}` : undefined;
+        out.push({ name: ing.name, quantity: qty });
+      }
+    }
+    return out;
+  };
+
+  // Open the save sheet with fresh categories (they may have been made on the Recipes tab)
+  const openSaveSheet = (msg: ChatMessage) => () => {
+    setSaveSheetMsg(msg);
+    loadCollections().then(setCollections).catch(() => {});
+  };
+
   // ── Save recipe ───────────────────────────────────────────────────────────────
 
   const confirmSave = async (collectionId: string) => {
@@ -590,29 +609,28 @@ All values are PER SERVING. "Fridge days" is how long the cooked dish safely kee
     }
     setSavedMsgIds(prev => new Set(prev).add(saveSheetMsg.id));
     setSaveSheetMsg(null);
-    setNewColName('');
-    setCreatingCol(false);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
 
-  const handleCreateAndSave = async () => {
-    if (!newColName.trim() || !saveSheetMsg) return;
+  const handleCreateAndSave = async (name: string, emoji: string) => {
+    if (!name.trim() || !saveSheetMsg) return;
     const newCol: Collection = {
       id: String(Date.now()),
-      name: newColName.trim(),
-      emoji: '🍳',
+      name: name.trim(),
+      emoji,
       createdAt: Date.now(),
     };
     const updatedCols = [...collections, newCol];
     setCollections(updatedCols);
     await persistCollections(updatedCols);
+    if (user?.id) pushCollections(updatedCols, user.id).catch(() => {});
     await confirmSave(newCol.id);
   };
 
   // ── Add missing ingredients to shopping list ─────────────────────────────────
 
   const addMissingToList = async (msg: ChatMessage) => {
-    const missing = parseMissingIngredients(msg.content);
+    const missing = missingFor(msg);
     if (!missing.length) return;
     const recipeName = parseRecipeName(msg.content);
     const items = missing.map(item => ({
@@ -629,13 +647,11 @@ All values are PER SERVING. "Fridge days" is how long the cooked dish safely kee
     }
     setShoppingAddedIds(prev => new Set(prev).add(msg.id));
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    Alert.alert('Added to shopping list 🛒', `${missing.length} missing ingredient${missing.length !== 1 ? 's' : ''} added to your list.`);
+    showAlert('Added to shopping list', `${missing.length} missing ingredient${missing.length !== 1 ? 's' : ''} added to your list.`);
   };
 
   // ── Derived ──────────────────────────────────────────────────────────────────
 
-  const urgentNames = expiring.slice(0, 3).map(i => i.baseName).join(' · ');
-  const todayCount  = expiring.filter(i => i.days <= 0).length;
 
   // ─────────────────────────────────────────────────────────────────────────────
 
@@ -653,145 +669,165 @@ All values are PER SERVING. "Fridge days" is how long the cooked dish safely kee
                 <Text style={styles.headerTitle}>
                   good<Text style={styles.headerTitleGreen}>bot</Text>
                 </Text>
-                <Text style={styles.headerSub}>always here to help 🌱</Text>
+                <Text style={styles.headerSub}>always here to help</Text>
               </View>
-              <View style={styles.avatarWrap}>
-                <View style={styles.avatarCircle}>
-                  <Text style={{ fontSize: 22 }}>🤖</Text>
-                </View>
-                <View style={styles.onlineDot} />
-              </View>
+              <View style={{ width: 36 }} />
             </View>
           </Animated.View>
 
           <Animated.View style={{ flex: 1, opacity: chatOpacity, transform: [{ translateY: chatSlide }] }}>
           <>
-              {/* ── Alert card ── */}
-              {expiring.length > 0 && (
-                <View style={styles.alertCard}>
-                  <View style={styles.alertLeft}>
-                    <Text style={{ fontSize: 18 }}>⏰</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.alertTitle}>
-                        {todayCount > 0
-                          ? `${todayCount} item${todayCount !== 1 ? 's' : ''} expiring today`
-                          : `${expiring.length} item${expiring.length !== 1 ? 's' : ''} expiring soon`}
-                      </Text>
-                      <Text style={styles.alertSub} numberOfLines={1}>
-                        {urgentNames}{expiring.length > 3 ? ` +${expiring.length - 3} more` : ''}
-                      </Text>
-                    </View>
-                  </View>
-                  <TouchableOpacity
-                    style={styles.rescueBtn}
-                    onPress={() => send(`What's the best thing I can make right now to use up ${urgentNames}?`)}
-                  >
-                    <Text style={styles.rescueBtnText}>rescue →</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-
               {/* ── Chat ── */}
+              <View style={styles.chat}>
               <ScrollView
                 ref={scrollRef}
-                style={styles.chat}
+                style={{ flex: 1 }}
                 showsVerticalScrollIndicator={false}
-                contentContainerStyle={{ padding: 16, paddingBottom: 8, gap: 16 }}
+                contentContainerStyle={{ paddingHorizontal: 12, paddingTop: 30, paddingBottom: 30, gap: 16 }}
               >
                 {messages.map(msg => {
                   const { op, y } = getMsgAnim(msg.id);
                   return (
                   <Animated.View key={msg.id} style={{ opacity: op, transform: [{ translateY: y }] }} onLayout={e => msgLayouts.current.set(msg.id, e.nativeEvent.layout.y)}>
                     {msg.role === 'assistant' ? (
-                      <View style={styles.botMsgWrap}>
-                        <View style={styles.botBubble}>
-                          <Markdown
-                            text={msg.content}
-                            style={styles.botText}
-                            boldStyle={styles.botTextBold}
-                          />
+                      <View style={styles.botRow}>
+                        <View style={styles.botAvatar}>
+                          <Ionicons name="sparkles" size={13} color="white" />
+                          <View style={styles.botAvatarDot} />
                         </View>
+                      <View style={[styles.botMsgWrap, { flex: 1 }]}>
+                        {(() => {
+                          const recipe = parseRecipe(scaledContentOf(msg));
+                          return recipe ? (
+                            <View style={[styles.botBubble, { padding: 16 }]}>
+                              <ServingsScaler
+                                flat
+                                base={baseServingsOf(msg)}
+                                target={servingsOf(msg)}
+                                onChange={n => { Haptics.selectionAsync(); setServingsFor(prev => ({ ...prev, [msg.id]: n })); }}
+                              />
+                              <RecipeView key={servingsOf(msg)} recipe={recipe} />
+                            </View>
+                          ) : (
+                            <View style={styles.botBubble}>
+                              <Markdown
+                                text={msg.content}
+                                style={styles.botText}
+                                boldStyle={styles.botTextBold}
+                              />
+                            </View>
+                          );
+                        })()}
                         <Text style={styles.msgTime}>{msg.time}</Text>
 
                         {msg.recipeMacros && (
-                          <View style={styles.macroCard}>
-                            <View style={styles.macroCardHeader}>
-                              <Text style={styles.macroCardTitle}>MACROS PER SERVING</Text>
-                              {(msg.recipeMacros.servings || msg.recipeMacros.servingSize) && (
-                                <Text style={styles.macroCardServing}>
-                                  {msg.recipeMacros.servings ? `${msg.recipeMacros.servings} serving${msg.recipeMacros.servings !== 1 ? 's' : ''}` : ''}
-                                  {msg.recipeMacros.servings && msg.recipeMacros.servingSize ? ' · ' : ''}
-                                  {msg.recipeMacros.servingSize ?? ''}
-                                </Text>
-                              )}
-                            </View>
-                            <View style={styles.macroCardRow}>
-                              {[
-                                { label: 'PROTEIN', val: msg.recipeMacros.protein + 'g', color: colors.teal },
-                                { label: 'CARBS',   val: msg.recipeMacros.carbs   + 'g', color: '#F5A623' },
-                                { label: 'FAT',     val: msg.recipeMacros.fat     + 'g', color: '#E8756A' },
-                                { label: 'CAL',     val: String(msg.recipeMacros.cal),  color: colors.brand },
-                              ].map((m, i) => (
-                                <View key={m.label} style={styles.macroCardItem}>
-                                  {i > 0 && <View style={styles.macroCardDivider} />}
-                                  <View style={styles.macroCardInner}>
-                                    <Text style={[styles.macroCardNum, { color: m.color }]}>{m.val}</Text>
-                                    <Text style={styles.macroCardLabel}>{m.label}</Text>
-                                  </View>
-                                </View>
-                              ))}
-                            </View>
-                          </View>
+                          <MacroBar
+                            macros={msg.recipeMacros}
+                            title="Per serving"
+                            note={[
+                              msg.recipeMacros.servings ? `${servingsOf(msg)} serving${servingsOf(msg) !== 1 ? 's' : ''}` : '',
+                              msg.recipeMacros.servingSize ?? '',
+                            ].filter(Boolean).join(' · ')}
+                          />
                         )}
 
                         {(msg.recipeMacros || looksLikeRecipe(msg.content)) && (
-                          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                            <TouchableOpacity style={[styles.saveBtn, { backgroundColor: colors.tealLight + '33', borderColor: colors.teal }]} onPress={() => setCookSheetMsg(msg)}>
-                              <Text style={styles.saveBtnText}>🍳  Cook This</Text>
+                          <View style={styles.actionRow}>
+                            <TouchableOpacity style={[styles.actionBtn, styles.actionBtnPrimary]} onPress={() => setCookSheetMsg(msg)} activeOpacity={0.85}>
+                              <Ionicons name="flame-outline" size={16} color={colors.btnPrimaryText} />
+                              <Text style={[styles.actionBtnText, { color: colors.btnPrimaryText }]}>Cook this</Text>
                             </TouchableOpacity>
                             {savedMsgIds.has(msg.id)
-                              ? <Text style={styles.savedBadge}>✓ Saved to Recipes</Text>
-                              : <TouchableOpacity style={styles.saveBtn} onPress={() => { setSaveSheetMsg(msg); setCreatingCol(false); setNewColName(''); }}>
-                                  <Text style={styles.saveBtnText}>💾  Save to Recipes</Text>
+                              ? (
+                                <View style={[styles.actionBtn, styles.actionBtnDone]}>
+                                  <Ionicons name="checkmark" size={16} color={colors.chipText} />
+                                  <Text style={[styles.actionBtnText, { color: colors.chipText }]}>Saved</Text>
+                                </View>
+                              )
+                              : (
+                                <TouchableOpacity style={[styles.actionBtn, styles.actionBtnPrimary]} onPress={openSaveSheet(msg)} activeOpacity={0.85}>
+                                  <Ionicons name="bookmark-outline" size={16} color={colors.btnPrimaryText} />
+                                  <Text style={[styles.actionBtnText, { color: colors.btnPrimaryText }]}>Save recipe</Text>
                                 </TouchableOpacity>
-                            }
+                              )}
                           </View>
                         )}
 
                         {(() => {
-                          const missing = parseMissingIngredients(msg.content);
+                          const missing = missingFor(msg);
                           if (!missing.length) return null;
-                          return shoppingAddedIds.has(msg.id)
-                            ? <Text style={styles.savedBadge}>✓ Added {missing.length} item{missing.length !== 1 ? 's' : ''} to shopping list</Text>
-                            : (
-                              <TouchableOpacity
-                                style={[styles.saveBtn, { borderColor: '#F5A623', backgroundColor: '#FFF8E620' }]}
-                                onPress={() => addMissingToList(msg)}
-                              >
-                                <Text style={styles.saveBtnText}>🛒  Add {missing.length} missing item{missing.length !== 1 ? 's' : ''} to list</Text>
-                              </TouchableOpacity>
-                            );
+                          const added = shoppingAddedIds.has(msg.id);
+                          return (
+                            <TouchableOpacity
+                              style={[styles.actionBtn, styles.actionBtnSecondary, added && styles.actionBtnDone, { alignSelf: 'stretch' }]}
+                              onPress={() => addMissingToList(msg)}
+                              disabled={added}
+                              activeOpacity={0.85}
+                            >
+                              <Ionicons name={added ? 'checkmark' : 'cart-outline'} size={16} color={added ? colors.chipText : colors.text} />
+                              <Text style={[styles.actionBtnText, { color: added ? colors.chipText : colors.text }]} numberOfLines={1}>
+                                {added
+                                  ? `Added ${missing.length} item${missing.length !== 1 ? 's' : ''} to shopping list`
+                                  : `Add ${missing.length} missing item${missing.length !== 1 ? 's' : ''} to shopping list`}
+                              </Text>
+                            </TouchableOpacity>
+                          );
                         })()}
 
                         {msg.showSuggestions && !suggestionChosen && (
                           <View style={styles.suggestCard}>
-                            {/* Quick action chips */}
                             <Text style={styles.suggestLabel}>what sounds good?</Text>
-                            <ScrollView
-                              horizontal
-                              showsHorizontalScrollIndicator={false}
-                              contentContainerStyle={styles.suggestScrollContent}
-                            >
-                              {[...getQuickActions(!!(msg.welcomeChips?.length)), ...CUISINE_CHIPS].map(s => (
-                                <TouchableOpacity key={s.key} style={styles.suggestChip} onPress={() => chooseSuggestion(s.prompt)}>
-                                  <Text style={styles.suggestChipIcon}>{s.icon}</Text>
-                                  <Text style={styles.suggestChipLabel}>{s.label}</Text>
-                                </TouchableOpacity>
-                              ))}
-                            </ScrollView>
-                            <Text style={styles.orType}>or type your own question below ↓</Text>
+                            {(() => {
+                              const groups = getSuggestionGroups(!!(msg.welcomeChips?.length));
+                              const picked = groups.find(g => g.key === suggestGroup);
+                              const switchGroup = (key: string | null) => {
+                                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                                setSuggestGroup(key);
+                              };
+
+                              // Step 1: three choices
+                              if (!picked) {
+                                return (
+                                  <View style={styles.suggestGroup}>
+                                    {groups.map(g => (
+                                      <TouchableOpacity
+                                        key={g.key}
+                                        style={styles.suggestChoice}
+                                        onPress={() => { Haptics.selectionAsync(); switchGroup(g.key); }}
+                                        activeOpacity={0.75}
+                                      >
+                                        <Text style={styles.suggestChoiceText}>{g.title}</Text>
+                                        <Text style={styles.suggestChoiceCount}>{g.items.length}</Text>
+                                      </TouchableOpacity>
+                                    ))}
+                                  </View>
+                                );
+                              }
+
+                              // Step 2: that group's full list
+                              return (
+                                <View style={styles.suggestGroup}>
+                                  <Text style={styles.suggestGroupTitle}>{picked.title}</Text>
+                                  {picked.items.map(sug => (
+                                    <TouchableOpacity
+                                      key={sug.key}
+                                      style={styles.suggestRow}
+                                      onPress={() => chooseSuggestion(sug.prompt)}
+                                      activeOpacity={0.6}
+                                    >
+                                      <Text style={styles.suggestRowText}>{sug.label}</Text>
+                                    </TouchableOpacity>
+                                  ))}
+                                  <TouchableOpacity style={styles.suggestMore} onPress={() => switchGroup(null)}>
+                                    <Text style={styles.suggestMoreText}>Back to choices</Text>
+                                  </TouchableOpacity>
+                                </View>
+                              );
+                            })()}
+                            <Text style={styles.orType}>or type your own question below</Text>
                           </View>
                         )}
+                      </View>
                       </View>
                     ) : (
                       <View style={styles.userMsgWrap}>
@@ -806,20 +842,37 @@ All values are PER SERVING. "Fridge days" is how long the cooked dish safely kee
                 })}
 
                 {loading && (
-                  <View style={styles.botMsgWrap}>
-                    <View style={[styles.botBubble, { paddingVertical: 14 }]}>
-                      <ActivityIndicator size="small" color={colors.teal} />
+                  <View style={styles.botRow}>
+                    <View style={styles.botAvatar}>
+                          <Ionicons name="sparkles" size={13} color="white" />
+                          <View style={styles.botAvatarDot} />
+                        </View>
+                    <View style={[styles.botMsgWrap, { flex: 1 }]}>
+                      <View style={[styles.botBubble, { paddingVertical: 14, alignSelf: 'flex-start' }]}>
+                        <ActivityIndicator size="small" color={colors.teal} />
+                      </View>
                     </View>
                   </View>
                 )}
               </ScrollView>
+              {/* Messages dissolve under the header and above the message box */}
+              <EdgeFade color={colors.bg} edge="top" height={36} />
+              <EdgeFade color={colors.bg} edge="bottom" height={36} />
+              </View>
 
               {/* ── Input ── */}
-              <View style={styles.inputRow}>
+              {usage && (leftToday <= 5 || !isPremium) && (
+                <Text style={styles.usageNote}>
+                  {leftToday === 0
+                    ? (isPremium ? 'Good Bot is resting until midnight' : 'No free questions left today')
+                    : `${leftToday} ${isPremium ? 'question' : 'free question'}${leftToday === 1 ? '' : 's'} left today`}
+                </Text>
+              )}
+              <View style={[styles.inputRow, { paddingBottom: tabSpace + 22 }]}>
                 <View style={{ flex: 1 }}>
                   <TextInput
                     style={styles.chatInput}
-                    placeholder={isPremium ? 'ask Good Bot anything...' : '🔒 Upgrade to chat with Good Bot'}
+                    placeholder={canAsk ? 'ask Good Bot anything...' : isPremium ? 'Good Bot is back at midnight' : 'Upgrade to keep chatting'}
                     placeholderTextColor={colors.textMuted}
                     value={input}
                     onChangeText={setInput}
@@ -827,12 +880,13 @@ All values are PER SERVING. "Fridge days" is how long the cooked dish safely kee
                     blurOnSubmit
                     returnKeyType="send"
                     onSubmitEditing={() => send(input)}
-                    editable={isPremium}
+                    editable={canAsk}
+                    maxLength={1000}
                   />
-                  {!isPremium && (
+                  {!canAsk && (
                     <TouchableOpacity
                       style={{ ...StyleSheet.absoluteFillObject }}
-                      onPress={showPaywall}
+                      onPress={explainLimit}
                       activeOpacity={0.7}
                     />
                   )}
@@ -855,64 +909,15 @@ All values are PER SERVING. "Fridge days" is how long the cooked dish safely kee
         </Animated.View>
       </KeyboardAvoidingView>
 
-      {/* ── Save-to-collection sheet ── */}
-      <Modal visible={!!saveSheetMsg} transparent animationType="slide" onRequestClose={() => setSaveSheetMsg(null)}>
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-          <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={() => { setSaveSheetMsg(null); setCreatingCol(false); setNewColName(''); }} />
-          <View style={{ backgroundColor: colors.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
-            <View style={{ width: 36, height: 4, backgroundColor: 'rgba(0,0,0,0.1)', borderRadius: 999, alignSelf: 'center', marginVertical: 12 }} />
-            <Text style={{ fontSize: 16, fontWeight: '700', color: colors.brand, paddingHorizontal: 20, marginBottom: 4, fontFamily: 'Fraunces_600SemiBold' }}>
-              Save Recipe
-            </Text>
-            <Text style={{ fontSize: 12, color: colors.textSub, paddingHorizontal: 20, marginBottom: 16 }}>
-              {parseRecipeName(saveSheetMsg?.content ?? '')}
-            </Text>
-
-            <ScrollView style={{ maxHeight: 280 }} contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}>
-              {/* Uncategorized */}
-              <TouchableOpacity style={styles.colOption} onPress={() => confirmSave('')}>
-                <Text style={{ fontSize: 22, marginRight: 12 }}>📌</Text>
-                <Text style={styles.colOptionText}>No Collection</Text>
-              </TouchableOpacity>
-
-              {/* Existing collections */}
-              {collections.map(col => (
-                <TouchableOpacity key={col.id} style={styles.colOption} onPress={() => confirmSave(col.id)}>
-                  <Text style={{ fontSize: 22, marginRight: 12 }}>{col.emoji}</Text>
-                  <Text style={styles.colOptionText}>{col.name}</Text>
-                </TouchableOpacity>
-              ))}
-
-              {/* Create new */}
-              {creatingCol ? (
-                <View style={[styles.colOption, { flexDirection: 'column', alignItems: 'stretch', gap: 10 }]}>
-                  <TextInput
-                    style={{ backgroundColor: colors.surface, borderRadius: 10, borderWidth: 0.5, borderColor: colors.border, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: colors.text }}
-                    placeholder="Collection name..."
-                    placeholderTextColor={colors.textMuted}
-                    value={newColName}
-                    onChangeText={setNewColName}
-                    autoFocus
-                    returnKeyType="done"
-                    onSubmitEditing={handleCreateAndSave}
-                  />
-                  <TouchableOpacity
-                    style={{ backgroundColor: colors.btnPrimary, borderRadius: 10, paddingVertical: 10, alignItems: 'center', opacity: newColName.trim() ? 1 : 0.4 }}
-                    onPress={handleCreateAndSave}
-                  >
-                    <Text style={{ color: 'white', fontWeight: '700', fontSize: 14 }}>Create & Save</Text>
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                <TouchableOpacity style={[styles.colOption, { borderStyle: 'dashed' }]} onPress={() => setCreatingCol(true)}>
-                  <Text style={{ fontSize: 22, marginRight: 12 }}>＋</Text>
-                  <Text style={[styles.colOptionText, { color: colors.teal }]}>New Collection</Text>
-                </TouchableOpacity>
-              )}
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+      {/* ── Save recipe: pick a category ── */}
+      <CollectionPicker
+        visible={!!saveSheetMsg}
+        collections={collections}
+        title={saveSheetMsg ? parseRecipeName(saveSheetMsg.content) : undefined}
+        onSelect={id => { confirmSave(id); }}
+        onCreateAndSelect={(name, emoji) => { handleCreateAndSave(name, emoji); }}
+        onClose={() => setSaveSheetMsg(null)}
+      />
 
       {drawerEl}
 
@@ -926,11 +931,11 @@ All values are PER SERVING. "Fridge days" is how long the cooked dish safely kee
           const macros = msg?.recipeMacros;
           setSaveDishName(name);
           setSaveDishDays(String(macros?.fridgeDays ?? 3));
-          setSaveDishServings(String(macros?.servings ?? 2));
+          setSaveDishServings(String(msg ? servingsOf(msg) : (macros?.servings ?? 2)));
           // Wait for PortionDeductionSheet dismiss animation (~260ms) before showing next modal
           setTimeout(() => setSaveDishMsg(msg), 320);
         }}
-        recipeContent={cookSheetMsg?.content ?? ''}
+        recipeContent={cookSheetMsg ? scaledContentOf(cookSheetMsg) : ''}
         userId={user?.id}
         householdId={householdIdRef.current ?? null}
         colors={colors}
@@ -943,7 +948,7 @@ All values are PER SERVING. "Fridge days" is how long the cooked dish safely kee
           <View style={{ backgroundColor: colors.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36, paddingHorizontal: 20 }}>
             <View style={{ width: 36, height: 4, backgroundColor: 'rgba(0,0,0,0.1)', borderRadius: 999, alignSelf: 'center', marginVertical: 12 }} />
             <Text style={{ fontSize: 17, fontWeight: '700', color: colors.brand, marginBottom: 4, fontFamily: 'Fraunces_600SemiBold' }}>
-              Save leftovers to fridge 🍽️
+              Save leftovers to fridge
             </Text>
             <Text style={{ fontSize: 12, color: colors.textSub, marginBottom: 16 }}>
               Track your portions — each serving appears in your fridge inventory and deducts as you eat.
@@ -986,7 +991,6 @@ All values are PER SERVING. "Fridge days" is how long the cooked dish safely kee
             {/* Preview pill */}
             {saveDishName.trim() ? (
               <View style={{ backgroundColor: colors.surface, borderRadius: 12, borderWidth: 0.5, borderColor: colors.border, padding: 12, marginBottom: 16, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <Text style={{ fontSize: 22 }}>🍽️</Text>
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }} numberOfLines={1}>{saveDishName.trim()}</Text>
                   <Text style={{ fontSize: 11, color: colors.textSub, marginTop: 2 }}>
@@ -1005,24 +1009,25 @@ All values are PER SERVING. "Fridge days" is how long the cooked dish safely kee
                 const days = Math.max(1, parseInt(saveDishDays) || 3);
                 await saveDishToFridge(saveDishName.trim(), days, servings, saveDishMsg?.recipeMacros ?? undefined);
                 setSaveDishMsg(null);
-                Alert.alert('Saved to fridge! 🍽️', `${servings} serving${servings !== 1 ? 's' : ''} of "${saveDishName.trim()}" added to your inventory. Deduct portions from the Home tab as you eat.`);
+                showAlert('Saved to fridge', `${servings} serving${servings !== 1 ? 's' : ''} of "${saveDishName.trim()}" added to your inventory. Deduct portions from the Home tab as you eat.`);
               }}
             >
               <Text style={{ color: colors.btnPrimaryText, fontWeight: '700', fontSize: 15 }}>
-                Save {parseInt(saveDishServings) > 1 ? `${parseInt(saveDishServings) || 2} servings` : 'to'} fridge 🧊
+                Save {parseInt(saveDishServings) > 1 ? `${parseInt(saveDishServings) || 2} servings` : 'to'} fridge
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={{ alignItems: 'center', paddingVertical: 10 }}
               onPress={() => {
                 setSaveDishMsg(null);
-                Alert.alert('🍳 Enjoy your meal!', 'Inventory updated from recipe.');
+                showAlert('Enjoy your meal!', 'Inventory updated from recipe.');
               }}
             >
               <Text style={{ color: colors.textMuted, fontSize: 13 }}>Skip — I'll eat it all now</Text>
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
+        <DialogHost />
       </Modal>
     </View>
   );
@@ -1035,30 +1040,24 @@ function createStyles(c: ThemeColors, isDark = false) { return StyleSheet.create
   container:          { flex: 1, backgroundColor: c.bg },
 
   // Header
-  header:             { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12, backgroundColor: c.bg, borderBottomWidth: 0.5, borderBottomColor: c.border, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 6, elevation: 3 },
-  avatarWrap:         { position: 'relative', width: 46, height: 46 },
-  avatarCircle:       { width: 46, height: 46, borderRadius: 23, backgroundColor: c.btnPrimary, alignItems: 'center', justifyContent: 'center', shadowColor: isDark ? '#5DCAA5' : '#085041', shadowOffset: { width: 0, height: 5 }, shadowOpacity: isDark ? 0.25 : 0.5, shadowRadius: 12, elevation: 6 },
-  onlineDot:          { position: 'absolute', bottom: 1, right: 1, width: 11, height: 11, borderRadius: 6, backgroundColor: c.teal, borderWidth: 2, borderColor: c.onlineDotBorder },
+  header:             { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8, backgroundColor: c.bg },
   headerTitle:        { fontSize: 28, fontWeight: '700', color: c.brand, fontFamily: 'Fraunces_600SemiBold' },
   headerTitleGreen:   { color: c.teal, fontFamily: 'Fraunces_600SemiBold' },
   headerSub:          { fontSize: 12, color: c.teal, marginTop: 2 },
   // Alert
-  alertCard:          { flexDirection: 'row', alignItems: 'center', backgroundColor: isDark ? 'rgba(245,200,66,0.08)' : '#FFF8E6', borderBottomWidth: 0.5, borderBottomColor: isDark ? 'rgba(245,200,66,0.2)' : '#F5C842', paddingHorizontal: 16, paddingVertical: 10, gap: 10, marginTop: 8, shadowColor: '#F5C842', shadowOffset: { width: 0, height: 4 }, shadowOpacity: isDark ? 0.15 : 0.35, shadowRadius: 10, elevation: 4 },
-  alertLeft:          { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
-  alertTitle:         { fontSize: 12, fontWeight: '600', color: isDark ? '#F5D090' : '#8A5C00' },
-  alertSub:           { fontSize: 11, color: c.textSub, marginTop: 2 },
-  rescueBtn:          { backgroundColor: isDark ? 'rgba(245,200,66,0.12)' : 'rgba(245,200,66,0.25)', borderWidth: 1, borderColor: isDark ? 'rgba(245,200,66,0.3)' : '#F5C842', paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999 },
-  rescueBtnText:      { fontSize: 11, fontWeight: '600', color: isDark ? '#F5D090' : '#8A5C00' },
 
   // Chat
   chat:               { flex: 1 },
   botMsgWrap:         { gap: 6 },
+  botRow:             { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  botAvatar:          { width: 26, height: 26, borderRadius: 13, marginTop: 2, backgroundColor: c.btnPrimary, alignItems: 'center', justifyContent: 'center' },
+  botAvatarDot:       { position: 'absolute', bottom: -1, right: -1, width: 9, height: 9, borderRadius: 5, backgroundColor: c.teal, borderWidth: 2, borderColor: c.onlineDotBorder },
   botBubble:          { backgroundColor: c.surface, borderRadius: 16, borderTopLeftRadius: 4, padding: 14, borderWidth: 0.5, borderColor: c.border, shadowColor: '#000', shadowOpacity: 0.16, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 6 },
   botText:            { fontSize: 14, color: c.text, lineHeight: 21, fontFamily: 'Fraunces_400Regular' },
   botTextBold:        { fontWeight: '700', color: c.text, fontFamily: 'Fraunces_600SemiBold' },
   msgTime:            { fontSize: 10, color: c.textMuted, paddingHorizontal: 4 },
   userMsgWrap:        { alignItems: 'flex-end', gap: 4 },
-  userBubble:         { backgroundColor: c.btnPrimary, borderRadius: 16, borderBottomRightRadius: 4, padding: 12, maxWidth: '80%', shadowColor: isDark ? '#5DCAA5' : '#085041', shadowOffset: { width: 0, height: 5 }, shadowOpacity: isDark ? 0.25 : 0.5, shadowRadius: 14, elevation: 8 },
+  userBubble:         { backgroundColor: c.btnPrimary, borderRadius: 16, borderBottomRightRadius: 4, padding: 12, maxWidth: '80%', shadowColor: isDark ? '#5DCAA5' : '#085041', shadowOffset: { width: 0, height: 5 }, shadowOpacity: isDark ? 0.25 : 0.2, shadowRadius: isDark ? 14 : 16, elevation: 8 },
   userText:           { fontSize: 14, color: 'white', lineHeight: 20 },
 
   // Recipe macro card
@@ -1073,15 +1072,20 @@ function createStyles(c: ThemeColors, isDark = false) { return StyleSheet.create
   macroCardNum:       { fontSize: 18, fontWeight: '700' },
   macroCardLabel:     { fontSize: 8, color: c.textSub, textTransform: 'uppercase', letterSpacing: 0.5, marginTop: 2 },
 
-  orType:             { fontSize: 11, color: c.textMuted, textAlign: 'center', paddingBottom: 14, paddingTop: 2 },
+  orType:             { fontSize: 12, color: c.textMuted, textAlign: 'center', paddingBottom: 16, paddingTop: 8 },
 
   // Welcome + suggestion card
-  suggestCard:        { backgroundColor: c.surface, borderRadius: 16, borderTopLeftRadius: 4, borderWidth: 0.5, borderColor: c.border, shadowColor: '#000', shadowOpacity: 0.16, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 6, overflow: 'hidden' },
+  suggestCard:        { marginLeft: -32, backgroundColor: c.surface, borderRadius: 16, borderTopLeftRadius: 4, borderWidth: 0.5, borderColor: c.border, shadowColor: '#000', shadowOpacity: 0.16, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 6, overflow: 'hidden' },
   suggestLabel:       { fontSize: 10, fontWeight: '700', color: c.textSub, textTransform: 'uppercase', letterSpacing: 1.1, paddingHorizontal: 14, paddingTop: 14, paddingBottom: 10 },
-  suggestScrollContent: { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingBottom: 14, paddingTop: 4 },
-  suggestChip:        { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.bg, borderRadius: 999, paddingHorizontal: 13, paddingVertical: 9, borderWidth: 1, borderColor: c.border },
-  suggestChipIcon:    { fontSize: 15 },
-  suggestChipLabel:   { fontSize: 13, fontWeight: '600', color: c.text, fontFamily: 'Fraunces_600SemiBold' },
+  suggestGroup:       { paddingHorizontal: 14, paddingBottom: 6 },
+  suggestGroupTitle:  { fontSize: 16, fontWeight: '700', color: c.brand, fontFamily: 'Fraunces_600SemiBold', marginTop: 14, marginBottom: 4 },
+  suggestRow:         { paddingVertical: 11, borderBottomWidth: 0.5, borderBottomColor: c.border },
+  suggestRowText:     { fontSize: 14, color: c.text, fontFamily: 'Fraunces_600SemiBold' },
+  suggestChoice:      { flexDirection: 'row', alignItems: 'center', marginTop: 8, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.bg, ...raised(isDark) },
+  suggestChoiceText:  { flex: 1, fontSize: 15, fontWeight: '700', color: c.brand, fontFamily: 'Fraunces_600SemiBold' },
+  suggestChoiceCount: { fontSize: 12, fontWeight: '600', color: c.textMuted },
+  suggestMore:        { alignSelf: 'flex-start', marginTop: 10, marginBottom: 4, paddingVertical: 8, paddingHorizontal: 16, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.bg, ...raised(isDark) },
+  suggestMoreText:    { fontSize: 12, fontWeight: '600', color: c.textSub },
 
   // Expiring-item chips inside welcome card
   chipSection:        { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 4 },
@@ -1096,12 +1100,19 @@ function createStyles(c: ThemeColors, isDark = false) { return StyleSheet.create
   expiryChipDays:     { fontSize: 10, color: c.textMuted, fontWeight: '500' },
 
   // Input
-  inputRow:           { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12, backgroundColor: c.bg, borderTopWidth: 0, gap: 10 },
+  usageNote:          { fontSize: 12, fontWeight: '500', color: c.textMuted, textAlign: 'center', marginBottom: 2 },
+  inputRow:           { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 16, paddingTop: 6, paddingBottom: 36, backgroundColor: c.bg, borderTopWidth: 0, gap: 10 },
   chatInput:          { flex: 1, backgroundColor: c.chatInputBg, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 10, fontSize: 14, color: c.text, maxHeight: 100, fontFamily: 'Fraunces_400Regular', shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.12, shadowRadius: 8, elevation: 3 },
-  sendBtn:            { width: 40, height: 40, borderRadius: 20, backgroundColor: c.btnPrimary, alignItems: 'center', justifyContent: 'center' },
+  sendBtn:            { width: 40, height: 40, borderRadius: 20, backgroundColor: c.btnPrimary, alignItems: 'center', justifyContent: 'center', ...raisedGreen(isDark, 'sm') },
   sendBtnText:        { color: 'white', fontSize: 18, lineHeight: 22 },
 
   // Save recipe
+  actionRow:          { flexDirection: 'row', gap: 8 },
+  actionBtn:          { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 12 },
+  actionBtnPrimary:   { backgroundColor: c.btnPrimary, ...raisedGreen(isDark, 'sm') },
+  actionBtnSecondary: { backgroundColor: c.surface, ...raised(isDark, 'sm') },
+  actionBtnDone:      { backgroundColor: c.chipBg, borderWidth: 0, shadowOpacity: 0, elevation: 0, experimental_backgroundImage: undefined },
+  actionBtnText:      { fontSize: 14, fontWeight: '700' },
   saveBtn:            { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', backgroundColor: c.chipBg, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, borderWidth: 1, borderColor: c.teal },
   saveBtnText:        { fontSize: 13, fontWeight: '700', color: c.chipText },
   savedBadge:         { fontSize: 12, color: c.teal, fontWeight: '600', paddingHorizontal: 4, paddingTop: 2 },

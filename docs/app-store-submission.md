@@ -41,7 +41,7 @@ Free includes up to 10 inventory items. Pro unlocks unlimited items and more sca
 Payment is charged to your Apple ID at confirmation of purchase. Subscriptions renew automatically unless cancelled at least 24 hours before the end of the current period. Manage or cancel in your App Store account settings.
 
 Terms of Use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
-Privacy Policy: https://gogood.app/privacy
+Privacy Policy: https://gogoodapp.com/privacy
 
 ## App Privacy ("nutrition label") answers
 
@@ -74,8 +74,8 @@ Create the demo account in production Supabase and add a few items to it before 
 
 ## Remaining checklist
 
-- [ ] `https://gogood.app/privacy` loads and covers the AI processing above
-- [ ] `support@gogood.app` receives mail (Support URL can be a page or a `mailto:` link)
+- [ ] `https://gogoodapp.com/privacy` loads and covers the AI processing above
+- [ ] `support@gogoodapp.com` receives mail (Support URL can be a page or a `mailto:` link)
 - [ ] `eas.json` submit: real `appleId`, `ascAppId`, `appleTeamId`
 - [ ] App Store Connect app, subscription products and RevenueCat iOS app all use bundle ID `com.isaiaharroyo.gogood`
 - [ ] RevenueCat: monthly, annual and Household products attached to entitlement `premium` in the current offering

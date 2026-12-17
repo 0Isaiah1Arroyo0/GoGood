@@ -90,6 +90,6 @@ serve(async (req) => {
     return json({ ok: true })
   } catch (e) {
     console.error('[delete-account]', e)
-    return json({ error: 'Could not delete account. Please try again or contact support@gogood.app.' }, 500)
+    return json({ error: 'Could not delete account. Please try again or contact support@gogoodapp.com.' }, 500)
   }
 })

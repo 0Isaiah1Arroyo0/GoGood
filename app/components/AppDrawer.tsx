@@ -805,7 +805,7 @@ export function useAppDrawer() {
           ))}
           <Text style={[sharedStyles.fieldLabel, { marginTop: 16, color: colors.textSub }]}>Send Feedback</Text>
           <TouchableOpacity style={[sharedStyles.confirmBtn, { marginTop: 4 }]}
-            onPress={() => Linking.openURL('mailto:support@gogood.app?subject=Go Good Feedback')}>
+            onPress={() => Linking.openURL('mailto:support@gogoodapp.com?subject=Go Good Feedback')}>
             <Text style={sharedStyles.confirmBtnText}>Email us</Text>
           </TouchableOpacity>
           <TouchableOpacity style={sharedStyles.cancelBtn} onPress={() => setShowHelp(false)}>

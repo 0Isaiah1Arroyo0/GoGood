@@ -4,7 +4,7 @@
 // Apple's standard EULA. Replace if you publish your own Terms of Use.
 export const TERMS_URL = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
 
-// TODO before submission: host this page — Apple rejects dead links.
-export const PRIVACY_URL = 'https://gogood.app/privacy';
+// Must load before submission — Apple rejects dead links.
+export const PRIVACY_URL = 'https://gogoodapp.com/privacy';
 
-export const SUPPORT_EMAIL = 'support@gogood.app';
+export const SUPPORT_EMAIL = 'support@gogoodapp.com';

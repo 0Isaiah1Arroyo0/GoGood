@@ -28,6 +28,7 @@ import {
 import { pushItems } from '../lib/sync';
 import {
   migrateLocalCollectionsToSupabase,
+  ensureCollectionsRestored,
   pushCollections,
   pushSavedRecipes,
   pullHouseholdSharedRecipes,
@@ -38,6 +39,7 @@ import {
 import { PortionDeductionSheet } from '../components/PortionDeductionSheet';
 import { raised, raisedGreen } from '@/components/raised';
 import FoodIcon from '@/components/food-icon';
+import { supabase } from '../lib/supabase';
 import { DialogHost, showAlert } from '@/components/dialog';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -762,10 +764,13 @@ export default function CollectionsScreen() {
       ]).start();
     }, 100);
 
-    Promise.all([loadCollections(), loadSavedRecipes()]).then(([cols, recs]) => {
+    const showLocal = () => Promise.all([loadCollections(), loadSavedRecipes()]).then(([cols, recs]) => {
       setCollections(cols);
       setRecipes(recs);
     });
+    showLocal();
+    // After signing in, bring back recipes saved to the account, then refresh
+    if (user?.id) ensureCollectionsRestored(user.id).then(ok => { if (ok) showLocal(); });
 
     // Migration + household setup
     AsyncStorage.getItem(HOUSEHOLD_KEY).then(async (hhId) => {
@@ -776,7 +781,7 @@ export default function CollectionsScreen() {
           const shared = await pullHouseholdSharedRecipes(hhId, user.id);
           setHouseholdRecipes(shared);
           // Subscribe to realtime household recipe changes
-          if (realtimeRef.current) realtimeRef.current.unsubscribe();
+          if (realtimeRef.current) supabase.removeChannel(realtimeRef.current);
           realtimeRef.current = subscribeToHouseholdRecipes(
             hhId,
             (r) => setHouseholdRecipes(prev => [r, ...prev.filter(x => x.id !== r.id)]),
@@ -788,7 +793,7 @@ export default function CollectionsScreen() {
     });
 
     return () => {
-      if (realtimeRef.current) { realtimeRef.current.unsubscribe(); realtimeRef.current = null; }
+      if (realtimeRef.current) { supabase.removeChannel(realtimeRef.current); realtimeRef.current = null; }
     };
   }, [user?.id]));
 

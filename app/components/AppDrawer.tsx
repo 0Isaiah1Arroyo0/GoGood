@@ -353,15 +353,8 @@ export function useAppDrawer() {
       {
         text: 'Log out', style: 'destructive', onPress: async () => {
           close();
-          const hasHw    = await LocalAuthentication.hasHardwareAsync();
-          const enrolled = await LocalAuthentication.isEnrolledAsync();
-          if (hasHw && enrolled) {
-            await SecureStore.setItemAsync('gogood_biometric', 'enabled');
-            router.replace('/auth/biometric' as any);
-          } else {
-            await signOut();
-            router.replace('/auth/welcome' as any);
-          }
+          await signOut();
+          router.replace('/auth/welcome' as any);
         },
       },
     ]);
@@ -423,32 +416,54 @@ export function useAppDrawer() {
       showAlert('Name required', 'Please enter your name before saving.');
       return;
     }
+    // Usernames are lowercase letters and numbers, with . or _ between them (3–20).
+    // People often type the @ or capitals, so tidy those up instead of failing.
+    const username = editProfile.username.trim().replace(/^@+/, '').toLowerCase();
+    if (username && !/^[a-z0-9]+([._][a-z0-9]+)*$/.test(username)) {
+      showAlert('Check your username', 'Use 3–20 lowercase letters or numbers. You can put a dot or underscore between them, like jamie_cooks.');
+      return;
+    }
+    if (username && (username.length < 3 || username.length > 20)) {
+      showAlert('Check your username', 'Usernames are 3–20 characters long.');
+      return;
+    }
     const cleaned: Profile = {
       ...editProfile,
       name:     editProfile.name.trim(),
-      username: editProfile.username.trim(),
+      username,
       cooking:  { ...editProfile.cooking, otherAllergies: editProfile.cooking.otherAllergies.trim(), dislikes: editProfile.cooking.dislikes.trim() },
     };
-    await AsyncStorage.setItem('gogood_profile', JSON.stringify(cleaned));
-    setProfile(cleaned);
-    setEditProfile(cleaned);
-    // Persist every field to Supabase so the profile survives logout and is
-    // restored on the next login (upsert in case the row doesn't exist yet).
+    // Save to the account so the profile survives signing out. The username is
+    // saved on its own so a taken name can't stop the rest from saving.
     const uid = user?.id ?? (await supabase.auth.getUser()).data.user?.id;
+    let problem = '';
     if (uid) {
       const { error } = await supabase.from('profiles').upsert({
         id:                  uid,
         display_name:        cleaned.name,
-        username:            cleaned.username || null,
         photo_url:           cleaned.photo,
         dietary_preferences: cleaned.dietary,
         household_size:      cleaned.household,
         updated_at:          new Date().toISOString(),
       }, { onConflict: 'id' });
-      if (error) console.warn('[profile] Supabase sync failed:', error.message);
+      if (error) problem = "Your profile couldn't be saved to your account. Check your connection and try again.";
+
+      const { error: unErr } = await supabase.from('profiles').update({ username: cleaned.username || null }).eq('id', uid);
+      if (unErr) {
+        if (unErr.code === '23505') {
+          showAlert('Username taken', `@${cleaned.username} is already in use. Try a different one.`);
+          return;
+        }
+        problem = problem || "Your username couldn't be saved. Please try again.";
+      }
+
       const { error: cpErr } = await supabase.from('profiles').update({ cooking_prefs: cleaned.cooking }).eq('id', uid);
-      if (cpErr) console.warn('[profile] cooking prefs sync failed:', cpErr.message);
+      if (cpErr) problem = problem || "Your cooking preferences couldn't be saved. Please try again.";
     }
+    await AsyncStorage.setItem('gogood_profile', JSON.stringify(cleaned));
+    setProfile(cleaned);
+    setEditProfile(cleaned);
+    if (problem) { showAlert('Not saved to your account', problem); return; }
     setShowProfile(false);
   };
 

@@ -1,0 +1,377 @@
+GO GOOD - SUBSCRIPTIONS WALKTHROUGH
+App Store Connect + RevenueCat
+Written Nov 27, 2026. Work top to bottom and tick each [ ] as you finish it.
+
+Total time: about 1.5 to 2 hours.
+
+WHAT YOU'RE SETTING UP
+
+   Plan        Product ID                    Price    Length    Level
+   ---------   ---------------------------   ------   -------   -----
+   Pro         gogood_pro_monthly            $4.99    1 month   2
+   Pro         gogood_pro_annual             $39.99   1 year    2
+   Household   gogood_household_monthly      $6.99    1 month   1
+   Household   gogood_household_annual       $59.99   1 year    1
+
+Type every Product ID EXACTLY as shown: all lowercase, with underscores.
+The app and the server look for these exact names. You can never change
+or reuse a Product ID once it's created, so double-check before you save.
+
+Your details:
+   Bundle ID ......... com.isaiaharroyo.gogood
+   Privacy Policy .... https://gogoodapp.com/privacy
+   Terms ............. https://gogoodapp.com/terms
+   Support ........... https://gogoodapp.com   (or mailto:go.good@outlook.com)
+
+
+======================================================================
+PART 1 - APP STORE CONNECT   (appstoreconnect.apple.com)
+======================================================================
+
+STEP 1. Paid Apps agreement   (~10 min, do this FIRST)
+-----------------------------------------------------
+Why: Apple won't let anyone buy a subscription, not even a test
+purchase, until this agreement is active. Apple can take a few hours to
+a day to approve it, so start it now and let it process while you do
+the rest.
+
+[ ] 1. Click "Business" (older menus call it "Agreements, Tax, and Banking").
+[ ] 2. Next to "Paid Apps", click "View and Agree to Terms" and accept.
+[ ] 3. Bank Accounts: add the account Apple should pay (routing and
+       account number). If you form the LLC later, you can switch to
+       the business account then.
+[ ] 4. Tax Forms: fill in the U.S. W-9 (SSN for now, or an EIN once
+       you have the LLC).
+[ ] 5. The status will say "Processing" or "Pending". That's normal.
+       Move on.
+
+STEP 2. Apple Small Business Program   (~5 min, DON'T SKIP)
+-----------------------------------------------------
+Why: it cuts Apple's cut from 30% to 15% on every sale. For example,
+on a $4.99 Pro sale you keep about $4.24 instead of about $3.49.
+It's free.
+
+[ ] 1. Go to developer.apple.com/app-store/small-business-program
+[ ] 2. Click "Enroll" and fill out the form. (It may only accept the
+       form after the Paid Apps agreement is active. If so, come back
+       tomorrow.)
+
+STEP 3. Make sure the app record exists   (~5 min)
+-----------------------------------------------------
+[ ] 1. Click "Apps". Your app is listed as "Go Good: Food Waste Tracker",
+       so you can skip to Step 4.
+[ ] 2. Otherwise click "+", then "New App", and fill in:
+         Platform ............ iOS
+         Name ................ Go Good: Food Waste Tracker
+         Primary language .... English (U.S.)
+         Bundle ID ........... com.isaiaharroyo.gogood
+         SKU ................. gogood-ios
+         User Access ......... Full Access
+[ ] 3. Open the app, go to "App Information", and set
+       Privacy Policy URL to https://gogoodapp.com/privacy
+
+STEP 4. Create the subscription group   (~5 min)
+-----------------------------------------------------
+Why: putting all 4 plans in ONE group means a person can only have one
+plan at a time, and Apple handles upgrades and downgrades for you
+(prorated refunds and so on).
+
+[ ] 1. Apps > "Go Good: Food Waste Tracker". Click the "Distribution" tab
+       at the top, then in the left sidebar scroll to the "Monetization"
+       group > Subscriptions. (Older layout: "Features" tab >
+       In-App Purchases / Subscriptions.)
+[ ] 2. Next to "Subscription Groups", click "+" or "Create".
+         Reference Name ...... Go Good Premium
+                               (only you see this)
+[ ] 3. Inside the group, find "App Store Localization", click "+", and
+       set:
+         Language ............ English (U.S.)
+         Display Name ........ Go Good
+         App Name Display .... Use App Name
+       Save.
+
+STEP 5. Create the 4 subscriptions   (~10 min each)
+-----------------------------------------------------
+Inside the "Go Good Premium" group, click "+" (Create Subscription).
+Do this 4 times, once for each block below.
+
+  5a. Pro Monthly
+      Reference Name ....... Pro Monthly
+      Product ID ........... gogood_pro_monthly
+      Duration ............. 1 Month
+      Price ................ $4.99 (USD)
+      Display Name ......... Go Good Pro
+      Description .......... Unlimited items, Snap your food and GoodBot.
+
+  5b. Pro Annual
+      Reference Name ....... Pro Annual
+      Product ID ........... gogood_pro_annual
+      Duration ............. 1 Year
+      Price ................ $39.99 (USD)
+      Display Name ......... Go Good Pro (Yearly)
+      Description .......... Everything in Pro, about 2 months free.
+
+  5c. Household Monthly
+      Reference Name ....... Household Monthly
+      Product ID ........... gogood_household_monthly
+      Duration ............. 1 Month
+      Price ................ $6.99 (USD)
+      Display Name ......... Go Good Household
+      Description .......... Pro for you and one other person.
+
+  5d. Household Annual
+      Reference Name ....... Household Annual
+      Product ID ........... gogood_household_annual
+      Duration ............. 1 Year
+      Price ................ $59.99 (USD)
+      Display Name ......... Go Good Household (Yearly)
+      Description .......... Pro for two, one shared kitchen.
+
+  For EACH of the 4, on its page:
+  [ ] Subscription Duration: pick it from the list.
+  [ ] Availability: All countries or regions (the default is fine).
+  [ ] Subscription Prices: click "Add Subscription Price", choose
+      United States, and pick the price. Apple fills in every other
+      country for you. Click Confirm.
+  [ ] App Store Localization: click "+", choose English (U.S.), and
+      enter the Display Name and Description from the block above.
+  [ ] Family Sharing: leave it OFF. (Household is how you share. If
+      you turn Family Sharing on, a whole family gets Pro from one
+      purchase, and Apple won't let you turn it off again.)
+  [ ] Review Information: a screenshot is needed before you SUBMIT the
+      app, but not for testing. Later, add a screenshot of the
+      paywall screen. For Review Notes:
+      "Subscription unlocks unlimited items and AI features."
+  [ ] Introductory offer / free trial: skip for now. We can add one
+      later without changing anything.
+  [ ] Click Save.
+
+  Checkmarks:  [ ] 5a   [ ] 5b   [ ] 5c   [ ] 5d
+
+STEP 6. Set the upgrade order (Levels)   (~2 min)
+-----------------------------------------------------
+Why: Level 1 is the "best" plan. Ranking Household above Pro tells
+Apple that Pro to Household is an UPGRADE (it happens right away and
+Apple credits what's left of Pro). Household to Pro is a DOWNGRADE (it
+starts at the next renewal).
+
+[ ] 1. Back on the "Go Good Premium" group page, find the subscription
+       list. Click "Edit Subscription Levels" (or drag the rows).
+[ ] 2. Make it look like this:
+         Level 1:  Household Monthly, Household Annual
+         Level 2:  Pro Monthly, Pro Annual
+       (If Apple only allows one plan per level, use:
+        1 Household Annual, 2 Household Monthly, 3 Pro Annual,
+        4 Pro Monthly.)
+[ ] 3. Save.
+
+STEP 7. Create the In-App Purchase key (.p8)   (~5 min)
+-----------------------------------------------------
+Why: RevenueCat uses this key to ask Apple "is this purchase real?".
+Without it, nobody's subscription would unlock.
+
+YOU ALREADY HAVE A KEY NAMED "RevenueCat". Use it if you still have its
+.p8 file (search your Downloads for "SubscriptionKey_" or "AuthKey_" .p8).
+Copy its Key ID and the Issuer ID (step 4 below) and skip steps 1-3.
+If you can't find the .p8 file: Apple never lets you download it again.
+Make a new key with steps 1-3, and you can revoke the old one.
+
+[ ] 1. Go to Users and Access > Integrations > In-App Purchase.
+[ ] 2. Click "Generate In-App Purchase Key" (or "+"). Name it
+       RevenueCat.
+[ ] 3. DOWNLOAD the .p8 file right away. Apple only lets you download
+       it ONCE. Save it somewhere safe, like Documents\GoGood-keys\.
+       Do NOT put it in the GoGood project folder, and don't paste it
+       into Claude.
+[ ] 4. Write down:
+         Key ID ....... ____________________ (next to the key)
+         Issuer ID .... ____________________ (at the top of the
+                         Integrations page. If it isn't there, click
+                         the "App Store Connect API" tab to see it.)
+
+STEP 8. Create a sandbox tester   (~3 min)
+-----------------------------------------------------
+Why: this lets you "buy" a subscription on your phone for free to test
+it.
+
+[ ] 1. Go to Users and Access > Sandbox > Test Accounts, then click
+       "+".
+[ ] 2. Use an email that has NEVER been an Apple ID. A new Outlook
+       alias works well, for example gogood.test1@outlook.com.
+       Make up a password and write it down.
+[ ] 3. Region: United States.
+
+(Server notifications are set up in Part 2, Step 3. They need a link
+from RevenueCat first.)
+
+
+======================================================================
+PART 2 - REVENUECAT   (app.revenuecat.com)
+======================================================================
+
+STEP 1. Project   (~2 min)
+-----------------------------------------------------
+[ ] 1. Create a project named "Go Good", or open it if you already
+       have one.
+[ ] 2. Go to Project settings > General and copy the Project ID
+       (it starts with "proj"):
+         Project ID ... ____________________
+       You'll paste it into Supabase in Step 7.
+
+STEP 2. Add the iPhone app   (~5 min)
+-----------------------------------------------------
+[ ] 1. Go to Apps & providers (or "Apps") > "+ New" > App Store.
+[ ] 2. Fill in:
+         App name ............ Go Good (iOS)
+         Bundle ID ........... com.isaiaharroyo.gogood
+         In-app purchase key . upload the .p8 from Part 1 Step 7
+         Key ID .............. from Part 1 Step 7
+         Issuer ID ........... from Part 1 Step 7
+[ ] 3. Save. You can skip "App-Specific Shared Secret"; the .p8 key
+       replaces it.
+
+STEP 3. Apple server notifications   (~3 min)
+-----------------------------------------------------
+Why: Apple tells RevenueCat right away when someone cancels, renews,
+or gets a refund. Otherwise RevenueCat only finds out later.
+
+[ ] 1. On the RevenueCat app page you just made, find
+       "Apple Server Notification URL" (or "Apple Server to Server
+       notification settings") and copy the URL.
+[ ] 2. In App Store Connect, go to Apps > "Go Good: Food Waste Tracker" > App Information,
+       scroll to "App Store Server Notifications", and click "Set Up
+       URL" (or "Edit"):
+         Production Server URL .... paste the URL
+         Sandbox Server URL ....... paste the SAME URL
+         Version .................. Version 2
+[ ] 3. Save.
+
+STEP 4. Products   (~5 min)
+-----------------------------------------------------
+[ ] 1. Go to Product catalog > Products > "+ New".
+[ ] 2. Choose the Go Good (iOS) app and type the identifier EXACTLY.
+       Repeat 4 times:
+         [ ] gogood_pro_monthly
+         [ ] gogood_pro_annual
+         [ ] gogood_household_monthly
+         [ ] gogood_household_annual
+       (If there's an "Import" button, you can use it instead. It
+       pulls the products straight from Apple.)
+       It's normal for products to show a warning like "not approved"
+       or "missing metadata" until the app is submitted. That's fine.
+
+STEP 5. Entitlements   (~5 min)
+-----------------------------------------------------
+Why: the app never asks "did they buy product X?". It asks "do they
+have premium?". Then Household, monthly and yearly all unlock the same
+things, and the app doesn't care which plan someone bought.
+
+[ ] 1. Go to Product catalog > Entitlements > "+ New".
+         Identifier ...... premium      (exactly, lowercase)
+         Description ..... Go Good Pro features
+       Open it, click "Attach", and attach ALL 4 products.
+[ ] 2. Click "+ New" again.
+         Identifier ...... household    (exactly, lowercase)
+         Description ..... Household sharing
+       Attach ONLY the 2 household products.
+
+STEP 6. Offerings   (~5 min)
+-----------------------------------------------------
+Why: offerings decide what the paywall shows. The app reads the
+"default" offering for the Pro screen and the "household" offering for
+the Household screen.
+
+[ ] 1. Go to Product catalog > Offerings > "+ New".
+         Identifier ...... default
+         Description ..... Go Good Pro
+       Inside it, click "+ New package" twice:
+         Package "Monthly" ($rc_monthly) -> gogood_pro_monthly
+         Package "Annual"  ($rc_annual)  -> gogood_pro_annual
+       Make sure "default" is marked CURRENT. If it isn't, use the
+       "..." menu and choose "Make current".
+[ ] 2. Click "+ New" again.
+         Identifier ...... household
+         Description ..... Go Good Household
+       Packages:
+         "Monthly" ($rc_monthly) -> gogood_household_monthly
+         "Annual"  ($rc_annual)  -> gogood_household_annual
+       Do NOT make this one current.
+
+STEP 7. API keys   (~10 min)
+-----------------------------------------------------
+Go to Project settings > API keys.
+
+  7a. PUBLIC key  (starts with appl_)
+  [ ] Copy the "App specific" key for Go Good (iOS).
+  [ ] SEND IT TO CLAUDE. It's built to live inside the app, so it's
+      safe to paste.
+
+  7b. SECRET key  (for the Go Good server)
+  Why a new one: the old secret was exposed earlier, so we replace it.
+  [ ] Click "+ New secret API key":
+         Name ......................... supabase-server
+         Version ...................... V2
+         Customer information ......... Read only
+         Project configuration ........ Read only
+         Everything else .............. No access
+  [ ] Copy it (it starts with sk_). Do NOT paste it into Claude.
+  [ ] DELETE the old secret key from the list.
+
+  7c. Put the secret in Supabase   (supabase.com/dashboard)
+  [ ] Open the Go Good project, then Edge Functions > Secrets (in some
+      menus it's under Project Settings > Edge Functions).
+  [ ] Add (or update) these two:
+         REVENUECAT_SECRET_KEY ..... the sk_ key from 7b
+         REVENUECAT_PROJECT_ID ..... the proj... ID from Step 1
+  [ ] Save.
+
+
+======================================================================
+PART 3 - TELL CLAUDE
+======================================================================
+
+[ ] Paste the appl_ public key into Claude Code.
+[ ] Say "deploy household sharing".
+
+Claude will then put the key in the app, deploy the household server
+code and database changes, and publish the update to your phone.
+
+
+======================================================================
+PART 4 - TEST A PURCHASE (after Claude deploys)
+======================================================================
+
+The Paid Apps agreement must say "Active" before this works.
+
+[ ] 1. On your iPhone, go to Settings > App Store, scroll to the
+       bottom, choose "Sandbox Account", and sign in with the tester
+       from Part 1 Step 8. Do NOT sign out of your real Apple ID.
+[ ] 2. Open Go Good (the test build), open the paywall, and buy Pro
+       Monthly. The sheet will say [Environment: Sandbox].
+[ ] 3. Pro should unlock right away. Check that Snap and GoodBot have
+       no limits.
+[ ] 4. Upgrade to Household. Pro should switch over right away.
+[ ] 5. Invite a second account to your household and check that they
+       get Pro too.
+
+Sandbox time runs fast: "1 month" renews about every 5 minutes, and
+"1 year" about every hour. Renewals stop on their own after a few
+cycles. Nothing is charged.
+
+
+======================================================================
+TROUBLESHOOTING
+======================================================================
+
+* The paywall shows no prices or is empty:
+    The Paid Apps agreement isn't Active yet, OR a Product ID doesn't
+    match exactly, OR the "default" offering isn't marked Current.
+* "Cannot connect to iTunes Store" when buying:
+    Not signed into the Sandbox Account, or the agreement is still
+    processing. Wait and try again.
+* You bought it but Pro didn't unlock:
+    Check that the product is attached to the "premium" entitlement
+    in RevenueCat (Part 2, Step 5).
+* You lost the .p8 file:
+    Revoke the key in App Store Connect, make a new one, and upload it
+    to RevenueCat again.

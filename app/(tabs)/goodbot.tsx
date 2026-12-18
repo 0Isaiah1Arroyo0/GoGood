@@ -25,10 +25,11 @@ import {
 } from '../lib/collections';
 import {
   migrateLocalCollectionsToSupabase,
+  ensureCollectionsRestored,
   pushSavedRecipes,
   pushCollections,
 } from '../lib/collections-sync';
-import { addToShoppingList, addToHouseholdShoppingList } from '../lib/shopping-list';
+import { addToShoppingList, addToHouseholdShoppingList, alreadyOnList, addedMessage } from '../lib/shopping-list';
 import { PortionDeductionSheet } from '../components/PortionDeductionSheet';
 import { raised, raisedGreen } from '@/components/raised';
 import RecipeView, { parseRecipe } from '@/components/recipe-view';
@@ -79,6 +80,14 @@ function ftime(d: Date) {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+// "red pepper flakes" yes; "For picky eaters, serve the flakes on the side." no
+function looksLikeIngredient(name: string) {
+  const n = name.trim();
+  if (!n || n.split(/\s+/).length > 7) return false;
+  if (/[.!?]$|—|:\s|\b(would|should|could|instead|serve|try|swap|if you|for (?:picky|kids|extra|a )|works? (?:great|well)|adds?)\b/i.test(n)) return false;
+  return true;
+}
+
 function looksLikeRecipe(content: string) {
   return /\*\*(Ingredients|Steps|Instructions|Directions)\*\*/i.test(content) ||
     /\n\s*\d+\.\s+.{15,}/.test(content);
@@ -113,10 +122,13 @@ function parseMissingIngredients(content: string): { name: string; quantity?: st
   for (const line of lines) {
     const stripped = line.replace(/\*\*/g, '').trim();
 
-    if (GRAB_HEADER_RE.test(stripped)) {
+    const isBullet = /^[-*•]\s/.test(stripped);
+    if (!isBullet && stripped.length <= 60 && GRAB_HEADER_RE.test(stripped)) {
       inGrabSection = true;
       continue;
     }
+    // Any other header ends the section
+    if (inGrabSection && /^\*\*[^*]+\*\*\s*:?\s*$/.test(line.trim())) { inGrabSection = false; continue; }
 
     if (inGrabSection) {
       if (/^[-*•””””]/.test(stripped)) {
@@ -178,6 +190,20 @@ function getSuggestionGroups(hasExpiring: boolean): SuggestionGroup[] {
         { key: 'snack',     label: 'Snack',                        prompt: `Give me a simple snack I can make from my inventory — ${RECIPE_DETAIL}` },
         { key: 'dessert',   label: 'Dessert',                      prompt: `Give me a dessert I can make from my inventory — ${RECIPE_DETAIL}` },
         { key: 'kids',      label: 'Kid-friendly meal',            prompt: `Give me a kid-friendly recipe from my inventory — ${RECIPE_DETAIL}` },
+      ],
+    },
+    {
+      key: 'shop',
+      title: 'Worth a grocery run',
+      items: [
+        { key: 's-few',      label: 'Pick up a few things',          prompt: `Give me a complete recipe built around some of my items that's worth picking up a few things from the store for (up to 6 extra ingredients is fine) — ${RECIPE_DETAIL}` },
+        { key: 's-ideas',    label: 'Give me 3 ideas to choose from', prompt: 'Give me 3 different dinner ideas that use some of what I have plus a few things from the store. For each one, a one-line description and what I would need to pick up. Then ask which one I want the full recipe for.' },
+        { key: 's-fancy',    label: 'Something special',             prompt: `Give me an impressive, special-occasion recipe that uses some of my items, and it's fine to need several things from the store — ${RECIPE_DETAIL}` },
+        { key: 's-new',      label: 'Try something new',             prompt: `Give me a recipe for a dish I probably haven't made before, using some of my items plus whatever I'd need to pick up — ${RECIPE_DETAIL}` },
+        { key: 's-week',     label: 'Plan the week, then shop',      prompt: 'Plan 5 dinners for this week that use what I have first, then give me one combined shopping list for everything I still need, grouped by store aisle.' },
+        { key: 's-takeout',  label: 'Better than takeout',           prompt: `Give me a homemade version of a takeout favorite that uses some of my items plus a few things from the store — ${RECIPE_DETAIL}` },
+        { key: 's-budget',   label: 'Cheap and filling',             prompt: `Give me a budget-friendly, filling recipe that stretches what I have, with only a few low-cost items to pick up — ${RECIPE_DETAIL}` },
+        { key: 's-crowd',    label: 'Feed a crowd',                  prompt: `Give me a recipe that feeds 6 to 8 people, built around some of my items plus what I'd need from the store — ${RECIPE_DETAIL}` },
       ],
     },
     {
@@ -270,6 +296,7 @@ export default function GoodBotScreen() {
   const nameRef          = useRef('');
   const dietaryRef       = useRef<string[]>([]);
   const cookingRef       = useRef<any>(null);
+  const [hasAllergies, setHasAllergies] = useState(false);
   const householdRef     = useRef(1);
   const householdIdRef   = useRef<string | undefined>(undefined);
   const initialized      = useRef(false);
@@ -318,6 +345,7 @@ export default function GoodBotScreen() {
     }, 100);
 
     loadCollections().then(setCollections);
+    if (user?.id) ensureCollectionsRestored(user.id).then(ok => { if (ok) loadCollections().then(setCollections); });
 
     // How many questions are left today
     supabase.rpc('goodbot_used_today', { p_tz: TIME_ZONE })
@@ -349,6 +377,7 @@ export default function GoodBotScreen() {
       nameRef.current = name;
       dietaryRef.current = profile.dietary || [];
       cookingRef.current = profile.cooking ?? null;
+      setHasAllergies(!!(profile.cooking?.allergies?.length || profile.cooking?.otherAllergies?.trim()));
       householdRef.current = profile.household || 1;
 
       // Re-run initChat if: first visit OR no user messages sent yet (opening message is still fresh)
@@ -561,11 +590,12 @@ export default function GoodBotScreen() {
     }
   };
 
-  // Ingredients the user doesn't have: what the bot called out, plus any recipe
-  // ingredient that isn't in their inventory
+  // Ingredients the user doesn't have: only lines from the recipe's Ingredients
+  // list that aren't in their inventory. (Tips, swaps and "you may want to grab"
+  // notes are ignored, so nothing gets added twice.)
   const missingFor = (msg: ChatMessage): { name: string; quantity?: string }[] => {
-    const out = parseMissingIngredients(msg.content);
-    const seen = new Set(out.map(m => m.name.toLowerCase()));
+    const out: { name: string; quantity?: string }[] = [];
+    const seen = new Set<string>();
     if (msg.role === 'assistant' && (msg.recipeMacros || looksLikeRecipe(msg.content))) {
       const parsed = parseIngredients(scaledContentOf(msg));
       const inventory = allItemsRef.current.map((i: any) => ({
@@ -573,7 +603,7 @@ export default function GoodBotScreen() {
       }));
       const have = new Set(matchIngredients(parsed, inventory).map(m => m.ingredient.name));
       for (const ing of parsed) {
-        if (have.has(ing.name) || seen.has(ing.name.toLowerCase())) continue;
+        if (have.has(ing.name) || seen.has(ing.name.toLowerCase()) || !looksLikeIngredient(ing.name)) continue;
         seen.add(ing.name.toLowerCase());
         const qty = ing.qty > 0 ? `${ing.qty}${ing.unit ? ' ' + ing.unit : ''}` : undefined;
         out.push({ name: ing.name, quantity: qty });
@@ -640,14 +670,18 @@ export default function GoodBotScreen() {
       recipeName: recipeName || undefined,
     }));
     const householdId = await AsyncStorage.getItem(HOUSEHOLD_KEY);
-    if (householdId) {
-      await addToHouseholdShoppingList(householdId, items);
-    } else {
-      await addToShoppingList(items);
+    const dupes = await alreadyOnList(householdId, items).catch(() => new Set<string>());
+    try {
+      if (householdId) await addToHouseholdShoppingList(householdId, items);
+      else await addToShoppingList(items);
+    } catch {
+      showAlert("Couldn't add those", 'Check your internet connection and try again.');
+      return;
     }
     setShoppingAddedIds(prev => new Set(prev).add(msg.id));
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    showAlert('Added to shopping list', `${missing.length} missing ingredient${missing.length !== 1 ? 's' : ''} added to your list.`);
+    const m = addedMessage(items.length, dupes.size);
+    showAlert(m.title, m.body);
   };
 
   // ── Derived ──────────────────────────────────────────────────────────────────
@@ -695,7 +729,7 @@ export default function GoodBotScreen() {
                           <Ionicons name="sparkles" size={13} color="white" />
                           <View style={styles.botAvatarDot} />
                         </View>
-                      <View style={[styles.botMsgWrap, { flex: 1 }]}>
+                      <View style={styles.botMsgWrap}>
                         {(() => {
                           const recipe = parseRecipe(scaledContentOf(msg));
                           return recipe ? (
@@ -767,7 +801,7 @@ export default function GoodBotScreen() {
                               <Ionicons name={added ? 'checkmark' : 'cart-outline'} size={16} color={added ? colors.chipText : colors.text} />
                               <Text style={[styles.actionBtnText, { color: added ? colors.chipText : colors.text }]} numberOfLines={1}>
                                 {added
-                                  ? `Added ${missing.length} item${missing.length !== 1 ? 's' : ''} to shopping list`
+                                  ? 'On your shopping list'
                                   : `Add ${missing.length} missing item${missing.length !== 1 ? 's' : ''} to shopping list`}
                               </Text>
                             </TouchableOpacity>
@@ -847,7 +881,7 @@ export default function GoodBotScreen() {
                           <Ionicons name="sparkles" size={13} color="white" />
                           <View style={styles.botAvatarDot} />
                         </View>
-                    <View style={[styles.botMsgWrap, { flex: 1 }]}>
+                    <View style={styles.botMsgWrap}>
                       <View style={[styles.botBubble, { paddingVertical: 14, alignSelf: 'flex-start' }]}>
                         <ActivityIndicator size="small" color={colors.teal} />
                       </View>
@@ -868,11 +902,16 @@ export default function GoodBotScreen() {
                     : `${leftToday} ${isPremium ? 'question' : 'free question'}${leftToday === 1 ? '' : 's'} left today`}
                 </Text>
               )}
+              <Text style={styles.safetyNote}>
+                {hasAllergies
+                  ? 'Good Bot avoids your allergens but can make mistakes. Always read ingredient labels.'
+                  : 'Good Bot can make mistakes. Check allergens and food safety yourself.'}
+              </Text>
               <View style={[styles.inputRow, { paddingBottom: tabSpace + 22 }]}>
                 <View style={{ flex: 1 }}>
                   <TextInput
                     style={styles.chatInput}
-                    placeholder={canAsk ? 'ask Good Bot anything...' : isPremium ? 'Good Bot is back at midnight' : 'Upgrade to keep chatting'}
+                    placeholder={canAsk ? 'Ask Good Bot about cooking or your food...' : isPremium ? 'Good Bot is back at midnight' : 'Upgrade to keep chatting'}
                     placeholderTextColor={colors.textMuted}
                     value={input}
                     onChangeText={setInput}
@@ -1048,8 +1087,8 @@ function createStyles(c: ThemeColors, isDark = false) { return StyleSheet.create
 
   // Chat
   chat:               { flex: 1 },
-  botMsgWrap:         { gap: 6 },
-  botRow:             { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  botMsgWrap:         { gap: 6, alignSelf: 'stretch', marginLeft: 14 },
+  botRow:             { flexDirection: 'column', alignItems: 'flex-start', gap: 6 },
   botAvatar:          { width: 26, height: 26, borderRadius: 13, marginTop: 2, backgroundColor: c.btnPrimary, alignItems: 'center', justifyContent: 'center' },
   botAvatarDot:       { position: 'absolute', bottom: -1, right: -1, width: 9, height: 9, borderRadius: 5, backgroundColor: c.teal, borderWidth: 2, borderColor: c.onlineDotBorder },
   botBubble:          { backgroundColor: c.surface, borderRadius: 16, borderTopLeftRadius: 4, padding: 14, borderWidth: 0.5, borderColor: c.border, shadowColor: '#000', shadowOpacity: 0.16, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 6 },
@@ -1075,7 +1114,7 @@ function createStyles(c: ThemeColors, isDark = false) { return StyleSheet.create
   orType:             { fontSize: 12, color: c.textMuted, textAlign: 'center', paddingBottom: 16, paddingTop: 8 },
 
   // Welcome + suggestion card
-  suggestCard:        { marginLeft: -32, backgroundColor: c.surface, borderRadius: 16, borderTopLeftRadius: 4, borderWidth: 0.5, borderColor: c.border, shadowColor: '#000', shadowOpacity: 0.16, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 6, overflow: 'hidden' },
+  suggestCard:        { backgroundColor: c.surface, borderRadius: 16, borderTopLeftRadius: 4, borderWidth: 0.5, borderColor: c.border, shadowColor: '#000', shadowOpacity: 0.16, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 6, overflow: 'hidden' },
   suggestLabel:       { fontSize: 10, fontWeight: '700', color: c.textSub, textTransform: 'uppercase', letterSpacing: 1.1, paddingHorizontal: 14, paddingTop: 14, paddingBottom: 10 },
   suggestGroup:       { paddingHorizontal: 14, paddingBottom: 6 },
   suggestGroupTitle:  { fontSize: 16, fontWeight: '700', color: c.brand, fontFamily: 'Fraunces_600SemiBold', marginTop: 14, marginBottom: 4 },
@@ -1101,6 +1140,7 @@ function createStyles(c: ThemeColors, isDark = false) { return StyleSheet.create
 
   // Input
   usageNote:          { fontSize: 12, fontWeight: '500', color: c.textMuted, textAlign: 'center', marginBottom: 2 },
+  safetyNote:         { fontSize: 10.5, color: c.textMuted, textAlign: 'center', marginBottom: 4, paddingHorizontal: 24, lineHeight: 14 },
   inputRow:           { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 16, paddingTop: 6, paddingBottom: 36, backgroundColor: c.bg, borderTopWidth: 0, gap: 10 },
   chatInput:          { flex: 1, backgroundColor: c.chatInputBg, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 10, fontSize: 14, color: c.text, maxHeight: 100, fontFamily: 'Fraunces_400Regular', shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.12, shadowRadius: 8, elevation: 3 },
   sendBtn:            { width: 40, height: 40, borderRadius: 20, backgroundColor: c.btnPrimary, alignItems: 'center', justifyContent: 'center', ...raisedGreen(isDark, 'sm') },

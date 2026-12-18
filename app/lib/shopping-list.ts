@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
 import type { RealtimeChannel } from '@supabase/supabase-js';
+import { toBuyable } from './shopping-helpers';
 
 export const SHOPPING_LIST_KEY = 'gogood_shopping_list';
 
@@ -20,16 +21,108 @@ export interface ShoppingItem {
 
 export async function loadShoppingList(): Promise<ShoppingItem[]> {
   const raw = await AsyncStorage.getItem(SHOPPING_LIST_KEY);
-  return raw ? JSON.parse(raw) : [];
+  return raw ? (JSON.parse(raw) as ShoppingItem[]).map(toBuyable) : [];
 }
 
 export async function persistShoppingList(items: ShoppingItem[]): Promise<void> {
   await AsyncStorage.setItem(SHOPPING_LIST_KEY, JSON.stringify(items));
+  savePersonalListToAccount(items).catch(() => {});
+}
+
+// ─── Personal list saved to the account ───────────────────────────────────────
+// The list above lives on the phone; this keeps a copy on the account so it
+// survives signing out. Cleared-on-sign-out flag: see USER_STORAGE_KEYS.
+
+export const SHOPPING_RESTORED_KEY = 'gogood_shopping_restored';
+
+async function currentUserId(): Promise<string | null> {
+  const { data: { session } } = await supabase.auth.getSession();
+  return session?.user?.id ?? null;
+}
+
+async function savePersonalListToAccount(items: ShoppingItem[]): Promise<void> {
+  const uid = await currentUserId();
+  if (!uid) return;
+  if (items.length > 0) {
+    await supabase.from('shopping_items').upsert(items.map(i => ({
+      user_id: uid,
+      client_id: i.id,
+      name: i.name,
+      quantity: i.quantity ?? null,
+      unit: i.unit ?? null,
+      icon: i.icon ?? null,
+      recipe_id: i.recipeId ?? null,
+      recipe_name: i.recipeName ?? null,
+      checked: i.checked,
+      added_at: i.addedAt,
+      updated_at: new Date().toISOString(),
+    })), { onConflict: 'user_id,client_id' });
+  }
+  // Remove deleted items, but only once this phone has the account's list;
+  // before that, an empty list here would wipe what's saved.
+  if ((await AsyncStorage.getItem(SHOPPING_RESTORED_KEY)) !== uid) return;
+  const { data: remote } = await supabase.from('shopping_items').select('client_id').eq('user_id', uid);
+  const keep = new Set(items.map(i => i.id));
+  const gone = (remote ?? []).map((r: any) => r.client_id).filter((id: string) => !keep.has(id));
+  if (gone.length > 0) await supabase.from('shopping_items').delete().eq('user_id', uid).in('client_id', gone);
+}
+
+/** After signing in, bring back the shopping list saved to the account (once per sign-in). */
+export async function restorePersonalShoppingList(): Promise<void> {
+  const uid = await currentUserId();
+  if (!uid) return;
+  if ((await AsyncStorage.getItem(SHOPPING_RESTORED_KEY)) === uid) return;
+  const { data, error } = await supabase.from('shopping_items').select('*').eq('user_id', uid);
+  if (error || !data) return;
+  const local = await loadShoppingList();
+  const have = new Set(local.map(i => i.id));
+  const fromAccount: ShoppingItem[] = data
+    .filter((r: any) => !have.has(r.client_id))
+    .map((r: any) => ({
+      id: r.client_id,
+      name: r.name,
+      quantity: r.quantity ?? undefined,
+      unit: r.unit ?? undefined,
+      icon: r.icon ?? undefined,
+      recipeId: r.recipe_id ?? undefined,
+      recipeName: r.recipe_name ?? undefined,
+      checked: !!r.checked,
+      addedAt: Number(r.added_at) || Date.now(),
+    }));
+  const merged = [...local, ...fromAccount].sort((a, b) => a.addedAt - b.addedAt);
+  await AsyncStorage.setItem(SHOPPING_LIST_KEY, JSON.stringify(merged));
+  await AsyncStorage.setItem(SHOPPING_RESTORED_KEY, uid);
+  if (local.length > 0) savePersonalListToAccount(merged).catch(() => {});
+}
+
+/** Which of these are already on the list (not yet checked off), so callers can
+ *  say "2 added, 5 already on your list" instead of a wrong count. */
+export async function alreadyOnList(
+  householdId: string | null,
+  items: { name: string; quantity?: string; unit?: string }[],
+): Promise<Set<string>> {
+  const existing = householdId
+    ? await loadHouseholdShoppingList(householdId).catch(() => loadShoppingList())
+    : await loadShoppingList();
+  const open = new Set(existing.filter(e => !e.checked).map(e => e.name.toLowerCase()));
+  return new Set(items.map(i => toBuyable(i).name.toLowerCase()).filter(n => open.has(n)));
+}
+
+/** "2 added to your list. 5 were already on it." */
+export function addedMessage(total: number, dupes: number): { title: string; body: string } {
+  const added = total - dupes;
+  const s = (n: number) => (n === 1 ? '' : 's');
+  if (added === 0) return { title: 'Already on your list', body: `All ${total} ingredient${s(total)} are already on your shopping list.` };
+  return {
+    title: 'Added to shopping list',
+    body: `${added} ingredient${s(added)} added.` + (dupes ? ` ${dupes} ${dupes === 1 ? 'was' : 'were'} already on your list.` : ''),
+  };
 }
 
 export async function addToShoppingList(
   newItems: Omit<ShoppingItem, 'id' | 'addedAt' | 'checked'>[],
 ): Promise<ShoppingItem[]> {
+  newItems = newItems.map(toBuyable);
   const existing = await loadShoppingList();
   const now = Date.now();
   const merged = [...existing];
@@ -80,7 +173,7 @@ export async function removeShoppingItem(id: string): Promise<ShoppingItem[]> {
 // ─── Household (Supabase) ─────────────────────────────────────────────────────
 
 function rowToItem(row: Record<string, any>): ShoppingItem {
-  return {
+  return toBuyable({
     id: row.id,
     name: row.name,
     quantity: row.quantity ?? undefined,
@@ -90,7 +183,7 @@ function rowToItem(row: Record<string, any>): ShoppingItem {
     recipeName: row.recipe_name ?? undefined,
     checked: row.checked,
     addedAt: new Date(row.added_at).getTime(),
-  };
+  });
 }
 
 export async function loadHouseholdShoppingList(householdId: string): Promise<ShoppingItem[]> {
@@ -106,8 +199,11 @@ export async function addToHouseholdShoppingList(
   householdId: string,
   newItems: Omit<ShoppingItem, 'id' | 'addedAt' | 'checked'>[],
 ): Promise<ShoppingItem[]> {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return loadHouseholdShoppingList(householdId);
+  newItems = newItems.map(toBuyable);
+  // Session is read from the phone, so a slow or failed network check can't
+  // silently skip the save.
+  const uid = await currentUserId();
+  if (!uid) throw new Error('Not signed in');
   const existing = await loadHouseholdShoppingList(householdId);
   const toInsert = newItems.filter(
     item => !existing.some(e => e.name.toLowerCase() === item.name.toLowerCase() && !e.checked),
@@ -115,7 +211,7 @@ export async function addToHouseholdShoppingList(
   if (toInsert.length) {
     const rows = toInsert.map(item => ({
       household_id: householdId,
-      added_by: user.id,
+      added_by: uid,
       name: item.name,
       quantity: item.quantity ?? null,
       unit: item.unit ?? null,
@@ -123,7 +219,8 @@ export async function addToHouseholdShoppingList(
       recipe_id: item.recipeId ?? null,
       recipe_name: item.recipeName ?? null,
     }));
-    await supabase.from('household_shopping_list').insert(rows);
+    const { error } = await supabase.from('household_shopping_list').insert(rows);
+    if (error) throw new Error(error.message);
   }
   return loadHouseholdShoppingList(householdId);
 }
@@ -191,7 +288,7 @@ export function subscribeToHouseholdShoppingList(
   onDelete: (id: string) => void,
 ): RealtimeChannel {
   return supabase
-    .channel(`hh-shopping-${householdId}`)
+    .channel(`hh-shopping-${householdId}-${Math.random().toString(36).slice(2, 10)}`)
     .on('postgres_changes', {
       event: 'INSERT', schema: 'public', table: 'household_shopping_list',
       filter: `household_id=eq.${householdId}`,

@@ -23,6 +23,8 @@ export interface IngredientMatch {
 
 /** Extract ingredient lines from the Ingredients section of recipe markdown.
  *  Handles both ## Ingredients (heading) and **Ingredients** (bold) formats. */
+const MEASURE_WORDS = /^(cups?|c|tbsps?|tbs|tablespoons?|tsps?|teaspoons?|oz|ounces?|lbs?|pounds?|g|grams?|kg|ml|l|liters?|litres?|qt|quarts?|pt|pints?|gal|gallons?|cloves?|cans?|jars?|bottles?|slices?|pieces?|pinch(es)?|dash(es)?|sticks?|bunch(es)?|handfuls?|packages?|pkgs?|packs?|bags?|box(es)?|heads?|sprigs?|stalks?|large|medium|small|whole|fillets?)$/i;
+
 export function parseIngredients(content: string): ParsedIngredient[] {
   const lines = content.split('\n');
   const results: ParsedIngredient[] = [];
@@ -43,7 +45,8 @@ export function parseIngredients(content: string): ParsedIngredient[] {
     if (inSection) {
       const isNextHeader =
         /^#+\s/.test(trimmed) ||
-        /\*\*\s*(instructions?|directions?|method|steps?|notes?|tips?|nutrition|preparation|storage)\s*:?\s*\*\*/i.test(trimmed) ||
+        /\*\*\s*(instructions?|directions?|method|steps?|notes?|tips?|nutrition|preparation|storage)\b[^*]*\*\*/i.test(trimmed) ||
+        /^\*\*[^*]+\*\*\s*:?\s*$/.test(trimmed) ||
         /^(instructions?|directions?|method|steps?)\s*:/i.test(trimmed);
       if (isNextHeader) break;
     }
@@ -78,6 +81,8 @@ export function parseIngredients(content: string): ParsedIngredient[] {
     if (isNaN(qty) || qty <= 0) qty = 1;
 
     unit = unit.toLowerCase().replace(/\.$/, '');
+    // "4 boneless skinless chicken breasts": "boneless" isn't a measure, it's part of the name
+    if (unit && !MEASURE_WORDS.test(unit)) { name = `${unit} ${name}`; unit = ''; }
     name = name.replace(/^of\s+/i, '').split('(')[0].trim().toLowerCase();
 
     results.push({ qty, unit, name, raw: item });

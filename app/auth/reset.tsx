@@ -155,5 +155,5 @@ const styles = StyleSheet.create({
   container:   { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 14 },
   loadingText: { fontSize: 14, marginTop: 16 },
   inputWrap:   { width: '100%' },
-  btn:         { marginTop: 8, paddingHorizontal: 40, alignSelf: 'stretch' },
+  btn:         { marginTop: 8, alignSelf: 'stretch' },
 });

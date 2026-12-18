@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>Your sign-in link</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600&display=swap" rel="stylesheet">
+<style>
+  body { margin:0; padding:0; width:100% !important; background:#FAF8F3; }
+  .bg { background:#FAF8F3; }
+  .card { background:#FFFFFF; border:1px solid rgba(0,0,0,0.04); border-bottom:1.5px solid rgba(0,0,0,0.06); box-shadow:0 3px 11px rgba(58,46,30,0.07); }
+  .logo-go { color:#0F7855; }
+  .dark-img { display:none; }
+  .text { color:#1C1C1E; }
+  .sub { color:#6B6860; }
+  .muted { color:#A8A49C; }
+  .green { color:#0F7855; }
+  .logo-good { color:#23B385; }
+  .badge { background:#E6F3EE; }
+  .btn { background:#0F7855; background-image:linear-gradient(#12865F,#0E7250); }
+  .code { background:#F4F1EA; color:#1C1C1E; }
+  .rule { border-top:1px solid rgba(0,0,0,0.07); }
+  @media (prefers-color-scheme: dark) {
+    body, .bg { background:#141414 !important; }
+    .card { background:#1E1E1E !important; border-color:rgba(255,255,255,0.08) !important; box-shadow:none !important; }
+    .logo-go { color:#E8E4DC !important; }
+    .light-img { display:none !important; }
+    .dark-img { display:inline-block !important; }
+    .text { color:#E8E4DC !important; }
+    .sub { color:rgba(232,228,220,0.66) !important; }
+    .muted { color:rgba(232,228,220,0.40) !important; }
+    .green { color:#7FB394 !important; }
+    .logo-good { color:#7FB394 !important; }
+    .badge { background:rgba(79,120,97,0.22) !important; }
+    .btn { background:#4F7861 !important; background-image:linear-gradient(#5A8A6F,#4A7059) !important; }
+    .code { background:#2A2A2A !important; color:#E8E4DC !important; }
+    .rule { border-top-color:rgba(255,255,255,0.08) !important; }
+  }
+</style>
+</head>
+<body class="bg" style="margin:0;padding:0;background:#FAF8F3;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">Tap to sign in to Go Good.</div>
+<table role="presentation" class="bg" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#FAF8F3;">
+  <tr><td align="center" style="padding:36px 16px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:440px;">
+
+      <tr><td align="center" style="padding:0 0 22px;">
+        <span class="logo-go" style="font-family:'Fraunces',Georgia,'Times New Roman',serif;font-size:30px;font-weight:600;letter-spacing:-0.5px;color:#0F7855;">go</span><span class="logo-good" style="font-family:'Fraunces',Georgia,'Times New Roman',serif;font-size:30px;font-weight:600;letter-spacing:-0.5px;color:#23B385;">good</span>
+      </td></tr>
+
+      <tr><td class="card" style="background:#FFFFFF;border:1px solid rgba(0,0,0,0.04);border-bottom:1.5px solid rgba(0,0,0,0.06);border-radius:22px;box-shadow:0 3px 11px rgba(58,46,30,0.07);padding:34px 28px 30px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+          <tr><td align="center" style="padding:0 0 18px;">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+              <td align="center" valign="middle" width="64" height="64" style="width:64px;height:64px;">
+                <img class="light-img" src="https://gogoodapp.com/email/login-light.png" width="64" height="64" alt="" style="display:block;width:64px;height:64px;border:0;outline:none;">
+                <!--[if !mso]><!--><img class="dark-img" src="https://gogoodapp.com/email/login-dark.png" width="64" height="64" alt="" style="display:none;width:64px;height:64px;border:0;outline:none;"><!--<![endif]-->
+              </td>
+            </tr></table>
+          </td></tr>
+          <tr><td align="center" class="text" style="font-family:'Fraunces',Georgia,'Times New Roman',serif;font-size:24px;font-weight:600;line-height:1.25;color:#1C1C1E;padding:0 0 10px;">Sign in to Go Good</td></tr>
+          <tr><td align="center" class="sub" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;color:#6B6860;padding:0 0 22px;">Tap below to sign in. The link works for 1 hour.</td></tr>
+          
+              <tr><td style="padding:8px 0 0;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr><td class="btn" align="center" style="border-radius:14px;background:#0F7855;background-image:linear-gradient(#12865F,#0E7250);">
+                    <a href="{{ .ConfirmationURL }}" target="_blank" style="display:block;padding:16px 20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;color:#FFFFFF;text-decoration:none;border-radius:14px;">Sign in</a>
+                  </td></tr>
+                </table>
+              </td></tr>
+          
+          <tr><td align="center" class="muted" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;color:#A8A49C;padding:18px 0 20px;">
+            Button not working? Open this link on your phone:<br>
+            <a href="{{ .ConfirmationURL }}" class="green" style="color:#0F7855;word-break:break-all;">{{ .ConfirmationURL }}</a>
+          </td></tr>
+          <tr><td class="rule" style="border-top:1px solid rgba(0,0,0,0.07);padding:20px 0 0;"></td></tr>
+          <tr><td align="center" class="muted" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;color:#A8A49C;">Open this email on the phone that has Go Good, so the button can open the app.<br>Didn't ask to sign in? You can ignore this email.</td></tr>
+        </table>
+      </td></tr>
+
+      <tr><td align="center" class="muted" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.7;color:#A8A49C;padding:22px 8px 0;">
+        Go Good · Track your food, waste less, cook more<br>
+        <a href="https://gogoodapp.com" class="green" style="color:#0F7855;text-decoration:none;">gogoodapp.com</a> · <a href="mailto:go.good@outlook.com" class="green" style="color:#0F7855;text-decoration:none;">go.good@outlook.com</a>
+      </td></tr>
+
+    </table>
+  </td></tr>
+</table>
+</body>
+</html>

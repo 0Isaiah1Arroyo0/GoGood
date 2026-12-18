@@ -87,7 +87,9 @@ function createAuthStyles(c: ThemeColors, isDark: boolean) {
     termsLink:      { color: link },
 
     // Centered message screens (check your inbox, link expired, ...)
-    messageBox:     { gap: 14, alignItems: 'center' },
+    messageBox:     { gap: 14, alignItems: 'center', alignSelf: 'stretch' },
+    // Full-width buttons inside the centered message screens
+    messageBtn:     { alignSelf: 'stretch', marginTop: 8 },
     messageTitle:   { fontSize: 22, fontWeight: '700', color: c.text, textAlign: 'center', fontFamily: 'Fraunces_600SemiBold' },
     messageText:    { fontSize: 14, color: c.textSub, textAlign: 'center', lineHeight: 22 },
     messageHint:    { fontSize: 13, color: c.textMuted, textAlign: 'center', lineHeight: 20 },

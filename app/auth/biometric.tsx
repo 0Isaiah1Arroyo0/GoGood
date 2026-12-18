@@ -6,6 +6,7 @@ import * as SecureStore from 'expo-secure-store';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/auth';
+import { supabase } from '../lib/supabase';
 import { useAuthStyles } from '@/components/auth-ui';
 import { raised } from '@/components/raised';
 import type { ThemeColors } from '../context/theme';
@@ -55,6 +56,10 @@ export default function BiometricScreen() {
 
   const authenticate = async () => {
     setAuthState('idle');
+    // Face ID unlocks the account that's signed in on this phone. With no account
+    // signed in there's nothing to unlock, so go to sign in instead.
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) { router.replace('/auth/welcome' as any); return; }
     const result = await LocalAuthentication.authenticateAsync({
       promptMessage: 'Sign in to GoGood',
       disableDeviceFallback: false,

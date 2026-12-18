@@ -1,4 +1,4 @@
-import { Tabs } from 'expo-router';
+import { Tabs, Redirect } from 'expo-router';
 import { View, Text, TouchableOpacity, Animated, Easing, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRef, useEffect, useState } from 'react';
@@ -9,6 +9,7 @@ import { TAB_BAR_MINI_H, TAB_BAR_GAP, tabBarBottomOffset } from '@/components/ta
 import { useTheme } from '../context/theme';
 import { useSubscription } from '../context/subscription';
 import PendingInvitePrompt from '../components/PendingInvitePrompt';
+import { useAuth } from '../context/auth';
 
 // Line icons: outlined normally, filled for the screen you're on
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -213,6 +214,10 @@ function FloatingDock({ state, navigation }: BottomTabBarProps) {
 export default function TabLayout() {
   const { colors } = useTheme();
   const { isPremium } = useSubscription();
+  const { session, loading } = useAuth();
+
+  // Nobody signed in: never show the app (and whatever is left on the phone)
+  if (!loading && !session) return <Redirect href="/auth/welcome" />;
 
   return (
     <>

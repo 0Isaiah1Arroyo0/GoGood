@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Purchases, {
@@ -176,7 +176,12 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
       .catch(e => console.error('[RC] getOfferings failed', e));
   }, [user?.id]);
 
+  // One purchase at a time: a quick double tap would otherwise start a second
+  // App Store request while the first is still open.
+  const purchasingRef = useRef(false);
   const purchase = useCallback(async (pkg: PurchasesPackage): Promise<boolean> => {
+    if (purchasingRef.current) return false;
+    purchasingRef.current = true;
     try {
       const { customerInfo } = await Purchases.purchasePackage(pkg);
       const ok       = isEntitled(customerInfo);
@@ -188,8 +193,12 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
       return ok;
     } catch (e: any) {
       if (e?.userCancelled) return false;
+      // "Already in progress": the first request is still being handled; not a failure
+      if (String(e?.code) === '15') return false;
       console.warn('Purchase error', e);
       throw e; // let the paywall show the reason
+    } finally {
+      purchasingRef.current = false;
     }
   }, []);
 

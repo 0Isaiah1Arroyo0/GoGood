@@ -90,6 +90,12 @@ export async function seedSampleItems(): Promise<void> {
   await AsyncStorage.setItem('gogood_items', JSON.stringify([...current, ...toAdd]));
 }
 
+/** True for an untouched-id sample item from the welcome pantry (same id and name). */
+export function isSampleItem(item: { id: number; baseName?: string; name?: string }): boolean {
+  const s = SEED.find(x => x.id === item.id);
+  return !!s && (item.baseName || item.name) === s.baseName;
+}
+
 export async function clearSampleItems(): Promise<void> {
   const seedIds = new Set(SEED.map(s => s.id));
   const existing = await AsyncStorage.getItem('gogood_items');

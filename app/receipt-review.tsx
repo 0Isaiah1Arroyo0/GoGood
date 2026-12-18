@@ -17,6 +17,9 @@ import { HOUSEHOLD_KEY } from './lib/household';
 import { rescheduleExpiryNotifications } from './lib/notifications';
 import { raised, raisedGreen } from '@/components/raised';
 import { showAlert } from '@/components/dialog';
+import DateQuickPick from '@/components/date-quick-pick';
+import { friendlyDate, relativeDays } from './lib/add-helpers';
+import { doubleCheckReason } from './lib/scan-checks';
 
 const CATEGORIES = ['fridge', 'freezer', 'pantry'] as const;
 
@@ -180,10 +183,32 @@ export default function ReceiptReviewScreen() {
 
   const visibleDrafts    = drafts.filter(d => !removed.has(d.id));
   const readyCount       = visibleDrafts.filter(d => d.expiryDate).length;
-  const aiPrefilledCount = readyCount;
+  const missingCount     = visibleDrafts.length - readyCount;
+  // Dates that came in with the scan were read off a printed label (nothing is guessed)
+  const [labelDateIds] = useState(() => new Set<string>());
+  useEffect(() => {
+    drafts.forEach(d => { if (d.expiryDate && !labelDateIds.has(String(d.id))) labelDateIds.add(String(d.id)); });
+  }, [loading]);
+  const labelDateCount = visibleDrafts.filter(d => labelDateIds.has(String(d.id)) && d.expiryDate).length;
+  // Items that look off (two foods in one name, not food, odd amount or place, listed twice)
+  const checks = new Map<string, string>();
+  for (const d of visibleDrafts) {
+    const why = doubleCheckReason({ id: String(d.id), name: d.name, qtyNum: d.qtyNum, unit: d.unit, category: d.category },
+      visibleDrafts.map(o => ({ id: String(o.id), name: o.name, qtyNum: o.qtyNum, unit: o.unit, category: o.category })));
+    if (why) checks.set(String(d.id), why);
+  }
 
   const handleConfirm = async () => {
     if (visibleDrafts.length === 0) { router.back(); return; }
+    if (missingCount > 0) {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      setExpandedIds(new Set(visibleDrafts.filter(d => !d.expiryDate).map(d => d.id)));
+      showAlert(
+        `Set ${missingCount} more date${missingCount === 1 ? '' : 's'}`,
+        'Check each package for its date and pick one, so Go Good can remind you before it goes bad.',
+      );
+      return;
+    }
     setSaving(true);
     try {
       const householdId = await AsyncStorage.getItem(HOUSEHOLD_KEY);
@@ -194,7 +219,9 @@ export default function ReceiptReviewScreen() {
       await AsyncStorage.setItem('gogood_items', JSON.stringify(all));
 
       if (user?.id) {
-        pushItems(newItems, user.id, householdId ?? undefined).catch(() => {});
+        // Send the whole kitchen, not just the new items: the sync treats anything
+        // missing from the list as removed, which would wipe the rest on the server.
+        pushItems(all, user.id, householdId ?? undefined).catch(() => {});
       }
 
       const notifItems = all
@@ -356,12 +383,15 @@ export default function ReceiptReviewScreen() {
             }]}>
               <Text style={{ fontSize: 13, color: colors.textSub, lineHeight: 18 }}>
                 <Text style={{ fontWeight: '700', color: colors.text }}>{visibleDrafts.length} item{visibleDrafts.length !== 1 ? 's' : ''} found</Text>
-                {aiPrefilledCount > 0 && (
-                  <Text style={{ color: '#1D9E75' }}> · {aiPrefilledCount} expiry dates AI-estimated</Text>
+                {checks.size > 0 && (
+                  <Text style={{ color: '#C98A1B' }}> · {checks.size} worth a double-check</Text>
+                )}
+                {labelDateCount > 0 && (
+                  <Text style={{ color: '#1D9E75' }}> · {labelDateCount} date{labelDateCount === 1 ? '' : 's'} read from labels</Text>
                 )}
               </Text>
               <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 4 }}>
-                Tap an item to check its details, fix anything that's off, or remove it.
+                Set a date for each item from its package. Tap an item to fix anything that's off, or remove it.
               </Text>
               <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
                 {[
@@ -391,19 +421,21 @@ export default function ReceiptReviewScreen() {
                   }}
                   onRemove={() => setRemoved(prev => new Set(prev).add(draft.id))}
                   onScanBarcode={() => openBarcodeScanner(draft.id)}
+                  fromLabel={labelDateIds.has(String(draft.id))}
+                  check={checks.get(String(draft.id)) ?? null}
                 />
               ))}
             </ScrollView>
 
             {/* Confirm bar */}
             <View style={[styles.confirmBar, { paddingBottom: insets.bottom + 12, backgroundColor: colors.bg, borderTopColor: colors.border }]}>
-              {readyCount < visibleDrafts.length && (
+              {missingCount > 0 && (
                 <Text style={{ fontSize: 12, color: colors.textMuted, textAlign: 'center', marginBottom: 8 }}>
-                  {visibleDrafts.length - readyCount} item{visibleDrafts.length - readyCount !== 1 ? 's' : ''} without expiry — will be added with "set later" badge
+                  {missingCount} item{missingCount !== 1 ? 's' : ''} still need{missingCount === 1 ? 's' : ''} a date
                 </Text>
               )}
               <TouchableOpacity
-                style={[styles.confirmBtn, raisedGreen(isDark), { backgroundColor: colors.btnPrimary, opacity: saving ? 0.7 : 1 }]}
+                style={[styles.confirmBtn, raisedGreen(isDark), { backgroundColor: colors.btnPrimary, opacity: saving || missingCount > 0 ? 0.6 : 1 }]}
                 onPress={handleConfirm}
                 disabled={saving}
               >
@@ -424,7 +456,9 @@ export default function ReceiptReviewScreen() {
 
 // ─── DraftCard ────────────────────────────────────────────────────────────────
 
-function DraftCard({ draft, colors, isDark, onUpdate, onRemove, onScanBarcode, enterDelay, expanded, onToggle }: {
+function DraftCard({ draft, colors, isDark, onUpdate, onRemove, onScanBarcode, enterDelay, expanded, onToggle, fromLabel, check }: {
+  fromLabel: boolean;
+  check: string | null;
   draft: DraftItem;
   colors: any;
   isDark: boolean;
@@ -459,8 +493,6 @@ function DraftCard({ draft, colors, isDark, onUpdate, onRemove, onScanBarcode, e
   const [nameText,      setNameText]      = useState(draft.name);
   const [editingQty,    setEditingQty]    = useState(false);
   const [qtyText,       setQtyText]       = useState(String(draft.qtyNum));
-  const [editingDate,   setEditingDate]   = useState(false);
-  const [dateText,      setDateText]      = useState(draft.expiryDate ?? '');
 
   const [proteinText,  setProteinText]  = useState(String(draft.protein || 0));
   const [carbsText,    setCarbsText]    = useState(String(draft.carbs   || 0));
@@ -481,20 +513,6 @@ function DraftCard({ draft, colors, isDark, onUpdate, onRemove, onScanBarcode, e
     onUpdate({ [key]: isNaN(n) ? 0 : Math.round(n * 10) / 10 });
   };
 
-  const [aiEstimated, setAiEstimated] = useState(!!draft.expiryDate);
-
-  const commitDate = (text: string) => {
-    setEditingDate(false);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-      setAiEstimated(false);
-      onUpdate({ expiryDate: text });
-    } else if (text === '') {
-      setAiEstimated(false);
-      onUpdate({ expiryDate: null });
-    }
-  };
-
-
   return (
     <Animated.View style={[styles.itemCard, { backgroundColor: colors.surface, borderColor: colors.border }, {
       opacity: cardAnim,
@@ -509,6 +527,14 @@ function DraftCard({ draft, colors, isDark, onUpdate, onRemove, onScanBarcode, e
           <Text style={[styles.itemQty, { color: colors.textSub }]} numberOfLines={1}>
             {draft.qtyNum}{draft.unit ? ` ${draft.unit}` : ''}  ·  {draft.category.charAt(0).toUpperCase() + draft.category.slice(1)}
           </Text>
+          {check ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
+              <Text style={{ fontSize: 11 }}>🤔</Text>
+              <Text style={{ fontSize: 11.5, fontWeight: '600', color: '#C98A1B', flexShrink: 1 }} numberOfLines={2}>
+                Hmm, worth a double-check: {check}
+              </Text>
+            </View>
+          ) : null}
         </View>
         <View style={{ alignItems: 'flex-end', gap: 4 }}>
           {(() => {
@@ -520,13 +546,18 @@ function DraftCard({ draft, colors, isDark, onUpdate, onRemove, onScanBarcode, e
               </View>
             ) : (
               <View style={[styles.badge, { backgroundColor: 'rgba(232,117,106,0.12)' }]}>
-                <Text style={[styles.badgeText, { color: '#E8756A' }]}>set expiry</Text>
+                <Text style={[styles.badgeText, { color: '#E8756A' }]}>set date</Text>
               </View>
             );
           })()}
           {!expanded && <Text style={{ fontSize: 9, color: colors.textMuted }}>tap for details</Text>}
         </View>
       </TouchableOpacity>
+      {!expanded && !draft.expiryDate && (
+        <View style={{ paddingHorizontal: 14, paddingBottom: 12 }}>
+          <DateQuickPick value={draft.expiryDate} location={draft.category as any} onChange={iso => onUpdate({ expiryDate: iso })} colors={colors} isDark={isDark} />
+        </View>
+      )}
 
       {expanded && (
       <View style={[styles.itemDetail, { borderTopColor: colors.border }]}>
@@ -616,53 +647,21 @@ function DraftCard({ draft, colors, isDark, onUpdate, onRemove, onScanBarcode, e
           )}
         </View>
 
-        <View style={{ flex: 2 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4, gap: 6 }}>
-            <Text style={{ fontSize: 10, fontWeight: '700', color: colors.textSub, letterSpacing: 0.5 }}>
-              EXPIRY <Text style={{ color: '#E8756A' }}>(YYYY-MM-DD)</Text>
-            </Text>
-            {aiEstimated && draft.expiryDate && (
-              <View style={{ backgroundColor: 'rgba(29,158,117,0.12)', borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1 }}>
-                <Text style={{ fontSize: 8, color: '#1D9E75', fontWeight: '700' }}>AI est.</Text>
-              </View>
-            )}
-          </View>
-          {editingDate ? (
-            <TextInput
-              style={[styles.inputField, { color: colors.text, backgroundColor: colors.surfaceAlt, borderColor: colors.brand }]}
-              value={dateText}
-              onChangeText={setDateText}
-              placeholder="e.g. 2026-08-15"
-              placeholderTextColor={colors.textMuted}
-              onBlur={() => commitDate(dateText)}
-              autoFocus
-              returnKeyType="done"
-              keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
-            />
-          ) : (
-            <TouchableOpacity
-              onPress={() => setEditingDate(true)}
-              style={[styles.inputField, {
-                backgroundColor: draft.expiryDate ? (aiEstimated ? 'rgba(29,158,117,0.06)' : colors.surfaceAlt) : 'rgba(232,117,106,0.08)',
-                borderColor: draft.expiryDate ? (aiEstimated ? 'rgba(29,158,117,0.4)' : colors.border) : '#E8756A',
-              }]}
-            >
-              <Text style={{ color: draft.expiryDate ? colors.text : '#E8756A', fontSize: 14 }}>
-                {draft.expiryDate ?? 'Set expiry date'}
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
       </View>
 
-      {draft.expiryDate && (
-        <TouchableOpacity
-          onPress={() => { setDateText(''); setAiEstimated(false); onUpdate({ expiryDate: null }); }}
-          style={[styles.grayBtn, raised(isDark), { alignSelf: 'flex-start', marginTop: 8, borderColor: colors.border, backgroundColor: colors.surface }]}
-        >
-          <Text style={[styles.grayBtnText, { color: colors.textSub }]}>Clear expiry</Text>
-        </TouchableOpacity>
-      )}
+      {/* Good until: chosen by the person, or read off the label. Never guessed. */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, marginBottom: 6 }}>
+        <Text style={{ fontSize: 10, fontWeight: '700', color: colors.textSub, letterSpacing: 0.5 }}>GOOD UNTIL</Text>
+        {fromLabel && draft.expiryDate ? (
+          <View style={{ backgroundColor: 'rgba(29,158,117,0.12)', borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1 }}>
+            <Text style={{ fontSize: 8, color: '#1D9E75', fontWeight: '700' }}>FROM LABEL</Text>
+          </View>
+        ) : null}
+        <Text style={{ flex: 1, textAlign: 'right', fontSize: 13, fontWeight: '600', color: draft.expiryDate ? colors.text : '#E8756A' }}>
+          {draft.expiryDate ? `${friendlyDate(draft.expiryDate)} · ${relativeDays(draft.expiryDate)}` : 'Check the package'}
+        </Text>
+      </View>
+      <DateQuickPick value={draft.expiryDate} location={draft.category as any} onChange={iso => onUpdate({ expiryDate: iso })} colors={colors} isDark={isDark} />
 
       {/* Macros — always editable */}
       <View style={{ marginTop: 8, paddingTop: 8, borderTopWidth: 0.5, borderTopColor: colors.border }}>

@@ -20,6 +20,7 @@ BEGIN
     SELECT count(*) INTO pending FROM public.household_invites
      WHERE household_id = NEW.household_id
        AND accepted_at IS NULL
+       AND (expires_at IS NULL OR expires_at > now())
        AND lower(invited_email) <> lower(NEW.invited_email);
     IF members + pending >= 2 THEN
       RAISE EXCEPTION 'household_full' USING HINT = 'Households are for two people.';

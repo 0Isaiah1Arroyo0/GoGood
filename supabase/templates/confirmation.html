@@ -1,237 +1,93 @@
 <!DOCTYPE html>
-<html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="X-UA-Compatible" content="IE=edge">
-  <meta name="x-apple-disable-message-reformatting">
-  <title>Confirm your Go Good account</title>
-  <!--[if mso]>
-  <noscript>
-    <xml>
-      <o:OfficeDocumentSettings>
-        <o:PixelsPerInch>96</o:PixelsPerInch>
-      </o:OfficeDocumentSettings>
-    </xml>
-  </noscript>
-  <![endif]-->
-  <style>
-    @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,500;0,600;1,400&family=DM+Sans:wght@400;500&display=swap');
-
-    body, table, td, a {
-      -webkit-text-size-adjust: 100%;
-      -ms-text-size-adjust: 100%;
-    }
-    table, td {
-      mso-table-lspace: 0pt;
-      mso-table-rspace: 0pt;
-    }
-    img {
-      -ms-interpolation-mode: bicubic;
-      border: 0;
-      height: auto;
-      line-height: 100%;
-      outline: none;
-      text-decoration: none;
-    }
-    body {
-      margin: 0;
-      padding: 0;
-      width: 100% !important;
-      height: 100% !important;
-      background-color: #EDEAE3;
-    }
-    .email-wrapper {
-      width: 100%;
-      background-color: #EDEAE3;
-      padding: 40px 0;
-    }
-    .email-content {
-      max-width: 480px;
-      margin: 0 auto;
-      background-color: #FAF8F3;
-      border-radius: 24px;
-      overflow: hidden;
-    }
-    .header {
-      background-color: #0F7855;
-      padding: 40px 40px 36px;
-      text-align: center;
-      position: relative;
-    }
-    .logo {
-      font-family: 'Fraunces', Georgia, serif;
-      font-size: 32px;
-      font-weight: 600;
-      letter-spacing: -0.5px;
-      margin: 0;
-    }
-    .logo-go { color: #FAF8F3; }
-    .logo-good { color: #FAF8F3; }
-    .body-section {
-      padding: 40px 40px 32px;
-      text-align: center;
-    }
-    .leaf {
-      font-size: 40px;
-      margin-bottom: 16px;
-    }
-    .headline {
-      font-family: 'Fraunces', Georgia, serif;
-      font-size: 26px;
-      font-weight: 400;
-      color: #0F7855;
-      letter-spacing: -0.5px;
-      line-height: 1.25;
-      margin: 0 0 16px;
-    }
-    .headline em {
-      font-style: italic;
-      color: #0F7855;
-    }
-    .body-text {
-      font-family: 'DM Sans', Arial, sans-serif;
-      font-size: 15px;
-      line-height: 1.6;
-      color: #6B6860;
-      margin: 0 0 28px;
-    }
-    .button {
-      display: inline-block;
-      background-color: #0F7855;
-      color: #FAF8F3 !important;
-      font-family: 'DM Sans', Arial, sans-serif;
-      font-size: 16px;
-      font-weight: 500;
-      text-decoration: none;
-      padding: 16px 44px;
-      border-radius: 999px;
-      letter-spacing: 0.01em;
-    }
-    .divider {
-      height: 1px;
-      background-color: rgba(15,120,85,0.1);
-      margin: 32px auto 0;
-      width: 60px;
-      border: none;
-    }
-    .fine-print {
-      font-family: 'DM Sans', Arial, sans-serif;
-      font-size: 12px;
-      line-height: 1.6;
-      color: #A8A49C;
-      margin: 24px 0 0;
-    }
-    .link-fallback {
-      font-family: 'DM Sans', Arial, sans-serif;
-      font-size: 12px;
-      color: #0F7855;
-      word-break: break-all;
-      margin: 8px 0 0;
-    }
-    .footer {
-      padding: 28px 40px 36px;
-      text-align: center;
-      background-color: #F2EFE6;
-    }
-    .footer-logo {
-      font-family: 'Fraunces', Georgia, serif;
-      font-size: 16px;
-      font-weight: 600;
-      letter-spacing: -0.3px;
-      margin: 0 0 6px;
-    }
-    .footer-logo-go { color: #0F7855; }
-    .footer-logo-good { color: #0F7855; }
-    .footer-tagline {
-      font-family: 'Fraunces', Georgia, serif;
-      font-size: 12px;
-      font-style: italic;
-      color: #A8A49C;
-      margin: 0 0 14px;
-    }
-    .footer-text {
-      font-family: 'DM Sans', Arial, sans-serif;
-      font-size: 11px;
-      line-height: 1.6;
-      color: #B5B1A8;
-      margin: 0;
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>Confirm your email</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600&display=swap" rel="stylesheet">
+<style>
+  body { margin:0; padding:0; width:100% !important; background:#FAF8F3; }
+  .bg { background:#FAF8F3; }
+  .card { background:#FFFFFF; border:1px solid rgba(0,0,0,0.04); border-bottom:1.5px solid rgba(0,0,0,0.06); box-shadow:0 3px 11px rgba(58,46,30,0.07); }
+  .logo-go { color:#0F7855; }
+  .dark-img { display:none; }
+  .text { color:#1C1C1E; }
+  .sub { color:#6B6860; }
+  .muted { color:#A8A49C; }
+  .green { color:#0F7855; }
+  .logo-good { color:#23B385; }
+  .badge { background:#E6F3EE; }
+  .btn { background:#0F7855; background-image:linear-gradient(#12865F,#0E7250); }
+  .code { background:#F4F1EA; color:#1C1C1E; }
+  .rule { border-top:1px solid rgba(0,0,0,0.07); }
+  @media (prefers-color-scheme: dark) {
+    body, .bg { background:#141414 !important; }
+    .card { background:#1E1E1E !important; border-color:rgba(255,255,255,0.08) !important; box-shadow:none !important; }
+    .logo-go { color:#E8E4DC !important; }
+    .light-img { display:none !important; }
+    .dark-img { display:inline-block !important; }
+    .text { color:#E8E4DC !important; }
+    .sub { color:rgba(232,228,220,0.66) !important; }
+    .muted { color:rgba(232,228,220,0.40) !important; }
+    .green { color:#7FB394 !important; }
+    .logo-good { color:#7FB394 !important; }
+    .badge { background:rgba(79,120,97,0.22) !important; }
+    .btn { background:#4F7861 !important; background-image:linear-gradient(#5A8A6F,#4A7059) !important; }
+    .code { background:#2A2A2A !important; color:#E8E4DC !important; }
+    .rule { border-top-color:rgba(255,255,255,0.08) !important; }
+  }
+</style>
 </head>
-<body>
-  <div class="email-wrapper">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-      <tr>
-        <td align="center">
-          <table role="presentation" class="email-content" width="480" cellpadding="0" cellspacing="0" border="0" style="max-width:480px; width:100%; background-color:#FAF8F3; border-radius:24px; overflow:hidden;">
+<body class="bg" style="margin:0;padding:0;background:#FAF8F3;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">One tap to finish setting up Go Good.</div>
+<table role="presentation" class="bg" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#FAF8F3;">
+  <tr><td align="center" style="padding:36px 16px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:440px;">
 
-            <!-- Header -->
-            <tr>
-              <td class="header" style="background-color:#0F7855; padding:40px 40px 36px; text-align:center;">
-                <p class="logo" style="font-family:'Fraunces',Georgia,serif; font-size:32px; font-weight:600; letter-spacing:-0.5px; margin:0;">
-                  <span class="logo-go" style="color:#FAF8F3;">go</span><span class="logo-good" style="color:#FAF8F3;">good</span>
-                </p>
+      <tr><td align="center" style="padding:0 0 22px;">
+        <span class="logo-go" style="font-family:'Fraunces',Georgia,'Times New Roman',serif;font-size:30px;font-weight:600;letter-spacing:-0.5px;color:#0F7855;">go</span><span class="logo-good" style="font-family:'Fraunces',Georgia,'Times New Roman',serif;font-size:30px;font-weight:600;letter-spacing:-0.5px;color:#23B385;">good</span>
+      </td></tr>
+
+      <tr><td class="card" style="background:#FFFFFF;border:1px solid rgba(0,0,0,0.04);border-bottom:1.5px solid rgba(0,0,0,0.06);border-radius:22px;box-shadow:0 3px 11px rgba(58,46,30,0.07);padding:34px 28px 30px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+          <tr><td align="center" style="padding:0 0 18px;">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+              <td align="center" valign="middle" width="64" height="64" style="width:64px;height:64px;">
+                <img class="light-img" src="https://gogoodapp.com/email/mail-light.png" width="64" height="64" alt="" style="display:block;width:64px;height:64px;border:0;outline:none;">
+                <!--[if !mso]><!--><img class="dark-img" src="https://gogoodapp.com/email/mail-dark.png" width="64" height="64" alt="" style="display:none;width:64px;height:64px;border:0;outline:none;"><!--<![endif]-->
               </td>
-            </tr>
-
-            <!-- Body -->
-            <tr>
-              <td class="body-section" style="padding:40px 40px 32px; text-align:center;">
-                <div class="leaf" style="font-size:40px; margin-bottom:16px;">🌱</div>
-                <h1 class="headline" style="font-family:'Fraunces',Georgia,serif; font-size:26px; font-weight:400; color:#0F7855; letter-spacing:-0.5px; line-height:1.25; margin:0 0 16px;">
-                  Welcome! Let's<br><em>confirm your email.</em>
-                </h1>
-                <p class="body-text" style="font-family:'DM Sans',Arial,sans-serif; font-size:15px; line-height:1.6; color:#6B6860; margin:0 0 28px;">
-                  You're one tap away from tracking your food, cutting waste, and watching your money go good. Confirm your email to get started.
-                </p>
-
-                <!-- Button -->
-                <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto;">
-                  <tr>
-                    <td align="center" style="border-radius:999px; background-color:#0F7855;">
-                      <a href="{{ .ConfirmationURL }}" target="_blank" class="button" style="display:inline-block; background-color:#0F7855; color:#FAF8F3; font-family:'DM Sans',Arial,sans-serif; font-size:16px; font-weight:500; text-decoration:none; padding:16px 44px; border-radius:999px;">
-                        Confirm my email →
-                      </a>
-                    </td>
-                  </tr>
+            </tr></table>
+          </td></tr>
+          <tr><td align="center" class="text" style="font-family:'Fraunces',Georgia,'Times New Roman',serif;font-size:24px;font-weight:600;line-height:1.25;color:#1C1C1E;padding:0 0 10px;">Confirm your email</td></tr>
+          <tr><td align="center" class="sub" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;color:#6B6860;padding:0 0 22px;">Welcome to Go Good! Tap below to confirm your email and start tracking your food, wasting less, and cooking more.</td></tr>
+          
+              <tr><td style="padding:8px 0 0;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr><td class="btn" align="center" style="border-radius:14px;background:#0F7855;background-image:linear-gradient(#12865F,#0E7250);">
+                    <a href="{{ .ConfirmationURL }}" target="_blank" style="display:block;padding:16px 20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;color:#FFFFFF;text-decoration:none;border-radius:14px;">Confirm my email</a>
+                  </td></tr>
                 </table>
+              </td></tr>
+          
+          <tr><td align="center" class="muted" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;color:#A8A49C;padding:18px 0 20px;">
+            Button not working? Open this link on your phone:<br>
+            <a href="{{ .ConfirmationURL }}" class="green" style="color:#0F7855;word-break:break-all;">{{ .ConfirmationURL }}</a>
+          </td></tr>
+          <tr><td class="rule" style="border-top:1px solid rgba(0,0,0,0.07);padding:20px 0 0;"></td></tr>
+          <tr><td align="center" class="muted" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;color:#A8A49C;">Open this email on the phone that has Go Good, so the button can open the app.<br>Didn't sign up? You can ignore this email.</td></tr>
+        </table>
+      </td></tr>
 
-                <hr class="divider" style="height:1px; background-color:rgba(15,120,85,0.1); margin:32px auto 0; width:60px; border:none;">
+      <tr><td align="center" class="muted" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.7;color:#A8A49C;padding:22px 8px 0;">
+        Go Good · Track your food, waste less, cook more<br>
+        <a href="https://gogoodapp.com" class="green" style="color:#0F7855;text-decoration:none;">gogoodapp.com</a> · <a href="mailto:go.good@outlook.com" class="green" style="color:#0F7855;text-decoration:none;">go.good@outlook.com</a>
+      </td></tr>
 
-                <p class="fine-print" style="font-family:'DM Sans',Arial,sans-serif; font-size:12px; line-height:1.6; color:#A8A49C; margin:24px 0 0;">
-                  If the button doesn't work, copy and paste this link into your browser:
-                </p>
-                <p class="link-fallback" style="font-family:'DM Sans',Arial,sans-serif; font-size:12px; color:#0F7855; word-break:break-all; margin:8px 0 0;">
-                  {{ .ConfirmationURL }}
-                </p>
-
-                <p class="fine-print" style="font-family:'DM Sans',Arial,sans-serif; font-size:12px; line-height:1.6; color:#A8A49C; margin:20px 0 0;">
-                  If you didn't create a Go Good account, you can safely ignore this email.
-                </p>
-              </td>
-            </tr>
-
-            <!-- Footer -->
-            <tr>
-              <td class="footer" style="padding:28px 40px 36px; text-align:center; background-color:#F2EFE6;">
-                <p class="footer-logo" style="font-family:'Fraunces',Georgia,serif; font-size:16px; font-weight:600; letter-spacing:-0.3px; margin:0 0 6px;">
-                  <span class="footer-logo-go" style="color:#0F7855;">go</span><span class="footer-logo-good" style="color:#0F7855;">good</span>
-                </p>
-                <p class="footer-tagline" style="font-family:'Fraunces',Georgia,serif; font-size:12px; font-style:italic; color:#A8A49C; margin:0 0 14px;">
-                  stop wasting. start saving.
-                </p>
-                <p class="footer-text" style="font-family:'DM Sans',Arial,sans-serif; font-size:11px; line-height:1.6; color:#B5B1A8; margin:0;">
-                  Go Good · North Carolina<br>
-                  You received this email because someone signed up with this address.
-                </p>
-              </td>
-            </tr>
-
-          </table>
-        </td>
-      </tr>
     </table>
-  </div>
+  </td></tr>
+</table>
 </body>
 </html>

@@ -17,10 +17,28 @@ import { useTheme, type ThemeColors } from '../context/theme';
 import { useAppDrawer } from '../components/AppDrawer';
 import HeaderAddButton from '@/components/header-add-button';
 import { HOUSEHOLD_KEY } from '../lib/household';
+import { supabase } from '../lib/supabase';
+
+// The household this account is really in, according to the server. The id
+// saved on the phone can go stale (household deleted or re-created), and then
+// every save to the shared list is quietly rejected. undefined = couldn't check.
+async function confirmHouseholdId(saved: string | null): Promise<string | null | undefined> {
+  const { data: { session } } = await supabase.auth.getSession();
+  const uid = session?.user?.id;
+  if (!uid) return undefined;
+  const { data, error } = await supabase.from('household_members').select('household_id').eq('user_id', uid).limit(1);
+  if (error) return undefined;
+  const real: string | null = data?.[0]?.household_id ?? null;
+  if (real !== saved) {
+    if (real) await AsyncStorage.setItem(HOUSEHOLD_KEY, real);
+    else await AsyncStorage.removeItem(HOUSEHOLD_KEY);
+  }
+  return real;
+}
 import {
   type ShoppingItem,
   loadShoppingList, toggleShoppingItem,
-  removeCheckedItems, persistShoppingList, addToShoppingList,
+  removeCheckedItems, persistShoppingList, addToShoppingList, restorePersonalShoppingList, alreadyOnList,
   loadHouseholdShoppingList, addToHouseholdShoppingList,
   toggleHouseholdShoppingItem, removeHouseholdCheckedItems,
   clearHouseholdShoppingList, subscribeToHouseholdShoppingList,
@@ -139,12 +157,26 @@ export default function ShoppingScreen() {
       }
       setRecentNames(names);
     }).catch(() => {});
-    AsyncStorage.getItem(HOUSEHOLD_KEY).then(async hhId => {
+    AsyncStorage.getItem(HOUSEHOLD_KEY).then(async savedId => {
+      const checked = await confirmHouseholdId(savedId).catch(() => undefined);
+      const hhId = checked === undefined ? savedId : checked;
       setHouseholdId(hhId);
-      const loaded = hhId
-        ? await loadHouseholdShoppingList(hhId)
-        : await loadShoppingList();
-      setItems(loaded);
+      // Bring back the list saved to the account (after a fresh sign-in)
+      await restorePersonalShoppingList().catch(() => {});
+      if (!hhId) { setItems(await loadShoppingList()); return; }
+      // In a household the list is shared. Anything on this phone's own list (from
+      // before joining, or added somewhere that saved it locally) moves onto it.
+      const personal = (await loadShoppingList()).filter(i => !i.checked);
+      if (personal.length > 0) {
+        try {
+          await addToHouseholdShoppingList(hhId, personal.map(({ name, quantity, unit, icon, recipeId, recipeName }) =>
+            ({ name, quantity, unit, icon, recipeId, recipeName })));
+          await persistShoppingList([]);
+        } catch {
+          // Couldn't reach the shared list; keep them on the phone and try next time.
+        }
+      }
+      setItems(await loadHouseholdShoppingList(hhId));
     });
   }, []));
 
@@ -158,7 +190,7 @@ export default function ShoppingScreen() {
       item => setItems(prev => prev.map(i => i.id === item.id ? item : i)),
       id   => setItems(prev => prev.filter(i => i.id !== id)),
     );
-    return () => { ch.unsubscribe(); };
+    return () => { supabase.removeChannel(ch); };
   }, [householdId]);
 
   // ── Add ───────────────────────────────────────────────────────────────────
@@ -176,11 +208,24 @@ export default function ShoppingScreen() {
     setAddVisible(true);
   };
 
-  const addItems = async (newItems: { name: string; quantity?: string; unit?: string }[]) => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setItems(householdId
-      ? await addToHouseholdShoppingList(householdId, newItems)
-      : await addToShoppingList(newItems));
+  const addItems = async (newItems: { name: string; quantity?: string; unit?: string }[]): Promise<boolean> => {
+    try {
+      const dupes = await alreadyOnList(householdId, newItems).catch(() => new Set<string>());
+      if (dupes.size === newItems.length) {
+        showAlert('Already on your list', newItems.length === 1 ? `${newItems[0].name} is already on your shopping list.` : 'These are already on your shopping list.');
+        return true;
+      }
+      const next = householdId
+        ? await addToHouseholdShoppingList(householdId, newItems)
+        : await addToShoppingList(newItems);
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      setItems(next);
+      return true;
+    } catch (e) {
+      console.warn('[shopping] add failed', e);
+      showAlert("Couldn't add that", 'Check your internet connection and try again.');
+      return false;
+    }
   };
 
   const handleAdd = async () => {
@@ -197,8 +242,7 @@ export default function ShoppingScreen() {
       return;
     }
     if (((!quantity || !unit) || unitWarning(name, unit)) && !nudge) { setNudge(true); return; }
-    await addItems([{ name, quantity: quantity || undefined, unit: unit || undefined }]);
-    setAddVisible(false);
+    if (await addItems([{ name, quantity: quantity || undefined, unit: unit || undefined }])) setAddVisible(false);
   };
 
   const handleDelete = async () => {

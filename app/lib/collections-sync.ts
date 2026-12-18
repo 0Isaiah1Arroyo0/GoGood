@@ -9,6 +9,64 @@ import {
 } from './collections';
 
 const MIGRATION_FLAG = 'gogood_collections_migrated';
+// Set once this phone has downloaded the account's recipes after signing in.
+// Cleared on sign-out (see USER_STORAGE_KEYS), so the next sign-in downloads again.
+export const RESTORED_FLAG = 'gogood_collections_restored';
+
+// ── Download this account's categories and recipes after sign-in ─────────────
+// The phone's copy is cleared on sign-out; without this, recipes saved on the
+// server never came back. Runs once per sign-in; safe to call from any screen.
+let restoring: Promise<boolean> | null = null;
+let restoringFor = '';
+
+export function ensureCollectionsRestored(userId: string): Promise<boolean> {
+  if (!userId) return Promise.resolve(false);
+  if (restoring && restoringFor === userId) return restoring;
+  restoringFor = userId;
+  restoring = (async () => {
+    if ((await AsyncStorage.getItem(RESTORED_FLAG)) === userId) return true;
+    try {
+      const [{ data: cols, error: colErr }, { data: recs, error: recErr }] = await Promise.all([
+        supabase.from('recipe_collections').select('*').eq('user_id', userId),
+        supabase.from('saved_recipes').select('*').eq('user_id', userId),
+      ]);
+      if (colErr || recErr || !cols || !recs) { restoring = null; return false; }
+
+      const uuidToClient = new Map(cols.map((c: any) => [c.id, c.client_id]));
+      const serverCols: Collection[] = cols.filter((c: any) => c.client_id).map((c: any) => ({
+        id: c.client_id,
+        name: c.name,
+        emoji: c.emoji ?? '',
+        createdAt: c.created_at ? new Date(c.created_at).getTime() : Date.now(),
+      }));
+      const serverRecipes: SavedRecipe[] = recs.filter((r: any) => r.client_id).map((r: any) => ({
+        ...fromSupabaseRecipe(r),
+        collectionId: r.collection_id ? (uuidToClient.get(r.collection_id) ?? '') : '',
+        sharedBy: undefined,
+      }));
+
+      // Anything already on this phone wins; add what's only on the server
+      const [localCols, localRecipes] = await Promise.all([loadCollections(), loadSavedRecipes()]);
+      const colIds = new Set(localCols.map(c => c.id));
+      const recIds = new Set(localRecipes.map(r => r.id));
+      await Promise.all([
+        persistCollections([...localCols, ...serverCols.filter(c => !colIds.has(c.id))]),
+        persistSavedRecipes([
+          ...localRecipes,
+          ...serverRecipes.filter(r => !recIds.has(r.id)).sort((a, b) => b.savedAt - a.savedAt),
+        ]),
+      ]);
+      await AsyncStorage.setItem(RESTORED_FLAG, userId);
+      return true;
+    } catch {
+      restoring = null;
+      return false;
+    }
+  })();
+  return restoring;
+}
+
+const isRestored = async (userId: string) => (await AsyncStorage.getItem(RESTORED_FLAG)) === userId;
 
 // ── One-time migration: copy AsyncStorage collections/recipes → Supabase ─────
 
@@ -74,7 +132,9 @@ export async function pushCollections(cols: Collection[], userId: string): Promi
     }));
     await supabase.from('recipe_collections').upsert(rows, { onConflict: 'user_id,client_id' });
 
-    // Delete removed collections
+    // Delete removed collections (only once this phone has the account's full list,
+    // otherwise a fresh sign-in would wipe what's saved)
+    if (!(await isRestored(userId))) return;
     const { data: remote } = await supabase.from('recipe_collections').select('client_id').eq('user_id', userId);
     if (remote) {
       const localIds = new Set(cols.map(c => c.id));
@@ -113,7 +173,8 @@ export async function pushSavedRecipes(recipes: SavedRecipe[], userId: string, h
     }));
     await supabase.from('saved_recipes').upsert(rows, { onConflict: 'user_id,client_id' });
 
-    // Delete removed recipes
+    // Delete removed recipes (same rule as categories above)
+    if (!(await isRestored(userId))) return;
     const { data: remote } = await supabase.from('saved_recipes').select('client_id').eq('user_id', userId);
     if (remote) {
       const localIds = new Set(recipes.map(r => r.id));
@@ -175,7 +236,7 @@ export function subscribeToHouseholdRecipes(
   onDelete: (clientId: string) => void,
 ): RealtimeChannel {
   return supabase
-    .channel(`hh-recipes-${householdId}`)
+    .channel(`hh-recipes-${householdId}-${Math.random().toString(36).slice(2, 10)}`)
     .on('postgres_changes', {
       event: 'INSERT', schema: 'public', table: 'saved_recipes',
       filter: `household_id=eq.${householdId}`,

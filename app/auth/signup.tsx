@@ -206,7 +206,7 @@ export default function SignupScreen() {
               <Text style={{ color: link, fontWeight: '600' }}>{email}</Text>
             </Text>
             <Text style={styles.messageHint}>Tap the link in that email to activate your account, then sign in here.</Text>
-            <TouchableOpacity style={styles.btnPrimary} onPress={() => router.replace('/auth/login' as any)}>
+            <TouchableOpacity style={[styles.btnPrimary, styles.messageBtn]} onPress={() => router.replace('/auth/login' as any)}>
               <Text style={styles.btnPrimaryText}>Go to sign in</Text>
             </TouchableOpacity>
           </View>

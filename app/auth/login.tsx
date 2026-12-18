@@ -166,7 +166,7 @@ export default function LoginScreen() {
               <IconBadge name="mail-outline" size={64} />
               <Text style={styles.messageTitle}>Check your inbox</Text>
               <Text style={styles.messageText}>We sent a reset link to{'\n'}<Text style={{ color: link, fontWeight: '600' }}>{email}</Text></Text>
-              <TouchableOpacity onPress={() => { setForgotMode(false); setResetSent(false); }} style={styles.btnPrimary}>
+              <TouchableOpacity onPress={() => { setForgotMode(false); setResetSent(false); }} style={[styles.btnPrimary, styles.messageBtn]}>
                 <Text style={styles.btnPrimaryText}>Back to sign in</Text>
               </TouchableOpacity>
             </View>
@@ -215,7 +215,7 @@ export default function LoginScreen() {
               <IconBadge name="mail-outline" size={64} />
               <Text style={styles.messageTitle}>Check your inbox</Text>
               <Text style={styles.messageText}>If a Go Good account exists for{'\n'}<Text style={{ color: link, fontWeight: '600' }}>{email}</Text>{'\n'}we've sent your username there.</Text>
-              <TouchableOpacity onPress={() => { setForgotUsernameMode(false); setUsernameSent(false); }} style={styles.btnPrimary}>
+              <TouchableOpacity onPress={() => { setForgotUsernameMode(false); setUsernameSent(false); }} style={[styles.btnPrimary, styles.messageBtn]}>
                 <Text style={styles.btnPrimaryText}>Back to sign in</Text>
               </TouchableOpacity>
             </View>
@@ -265,8 +265,9 @@ export default function LoginScreen() {
         <Text style={styles.logo}>go<Text style={styles.logoGreen}>good</Text></Text>
         <Text style={styles.subtitle}>Good to see you again</Text>
 
-        {/* Face ID fast login */}
-        {biometricLabel && (
+        {/* Face ID only unlocks an account that's already signed in (see auth/biometric),
+            so there's no Face ID sign-in on this screen. */}
+        {false && biometricLabel && (
           <TouchableOpacity onPress={handleBiometricLogin} disabled={scanning} activeOpacity={0.85}>
             <Animated.View style={[styles.card, { transform: [{ scale: scanPulse }] }]}>
               <IconBadge name={biometricLabel === 'Face ID' ? 'scan-outline' : biometricLabel === 'Touch ID' ? 'finger-print-outline' : 'lock-closed-outline'} size={44} />

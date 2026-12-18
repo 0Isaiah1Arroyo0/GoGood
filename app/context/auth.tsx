@@ -25,6 +25,9 @@ const USER_STORAGE_KEYS = [
   'gogood_collections',
   'gogood_saved_recipes',
   'gogood_collections_migrated',
+  'gogood_collections_restored',
+  'gogood_shopping_restored',
+  'gogood_snap_card_dismissed',
   'gogood_item_history',
 ];
 

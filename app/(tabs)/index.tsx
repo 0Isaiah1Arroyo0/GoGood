@@ -20,18 +20,23 @@ import { useAuth } from '../context/auth';
 import { requestNotificationPermission, rescheduleExpiryNotifications } from '../lib/notifications';
 import * as Notifications from 'expo-notifications';
 import { readTextOnDevice, parseExpiryFromText } from '../lib/ocr';
-import { pushItems, pullItems, fromRow } from '../lib/sync';
-import { HOUSEHOLD_KEY, HOUSEHOLD_NAME_KEY, subscribeToHouseholdItems } from '../lib/household';
+import { pushItems, pullItems, fromRow, itemKey, newItemId, markSynced, forgetSynced, resetPartnerTracking } from '../lib/sync';
+import { HOUSEHOLD_KEY, HOUSEHOLD_NAME_KEY, HOUSEHOLD_ROLE_KEY, subscribeToHouseholdItems } from '../lib/household';
 import { useAppDrawer } from '../components/AppDrawer';
 import HeaderAddButton from '@/components/header-add-button';
 import BottomSheet from '@/components/bottom-sheet';
 import { unitWarning, UNIT_CHOICES } from '../lib/shopping-helpers';
 import { useSubscription } from '../context/subscription';
-import { seedSampleItems } from '../lib/seed-items';
+import { isSampleItem } from '../lib/seed-items';
+import { supabase } from '../lib/supabase';
 import { raised, raisedGreen } from '@/components/raised';
 import FoodIcon from '@/components/food-icon';
 import ScanStatusStrip from '@/components/scan-status-strip';
 import { showAlert } from '@/components/dialog';
+import MiniCalendar from '@/components/mini-calendar';
+import {
+  suggestLocation, suggestUnit, dateInDays, friendlyDate, relativeDays, quickExpiryChoices,
+} from '../lib/add-helpers';
 
 type Badge = 'red' | 'amber' | 'green' | 'blue' | 'black';
 type Category = 'fridge' | 'freezer' | 'pantry';
@@ -44,6 +49,7 @@ interface Item {
   protein: number; carbs: number; fat: number; cal: number;
   qtyNum: number; unit: string; category: Category; addedAt: number;
   foodCategory?: string; servingSize?: string;
+  ownerId?: string;   // set for household items; missing or my id = mine
 }
 
 interface HistoryItem {
@@ -62,6 +68,8 @@ interface HistoryItem {
 }
 
 const HISTORY_KEY = 'gogood_item_history';
+// "Snap your food" card: hidden for good once dismissed (per account, cleared on sign-out)
+const SNAP_CARD_DISMISSED_KEY = 'gogood_snap_card_dismissed';
 const HISTORY_DAYS = 30;
 
 const BADGE_SOFT_LIGHT: Record<Badge, { bg: string; text: string }> = {
@@ -1313,6 +1321,29 @@ function makeSeedItems(): Item[] {
 
 // A sample item always has id N (1-based) and the sample name at position N.
 let seedNamesCache: string[] | null = null;
+// Combine this phone's list with what the server has. My items: keep local ones
+// (they may not be synced yet) and take the server copy when it's newer. Partner
+// items: the server is the truth, so ones they removed don't come back. If one of
+// my items has the same id as a partner's, mine gets a new id (the old row is
+// removed on the next push).
+function mergeWithServer(local: any[], remote: any[], me: string): any[] {
+  const mineOf = (i: any) => !i.ownerId || i.ownerId === me;
+  const merged: any[] = local.filter(mineOf);
+  for (const r of remote) {
+    const key = itemKey(r, me);
+    const idx = merged.findIndex(l => itemKey(l, me) === key);
+    if (idx === -1) merged.push(r);
+    else if (r.addedAt >= merged[idx].addedAt) merged[idx] = { ...r, ownerId: mineOf(r) ? undefined : r.ownerId };
+  }
+  const partnerIds = new Set(merged.filter(i => !mineOf(i)).map(i => i.id));
+  return merged.map(i => {
+    if (!mineOf(i)) return i;
+    const out = { ...i, ownerId: undefined };
+    if (partnerIds.has(i.id)) out.id = newItemId();
+    return out;
+  });
+}
+
 function isSeedItem(item: { id: number; baseName?: string; name?: string }): boolean {
   if (!seedNamesCache) seedNamesCache = makeSeedItems().map(i => i.baseName);
   const name = item.baseName || item.name;
@@ -1343,6 +1374,12 @@ export default function FridgeScreen() {
   // Unit the user already saw the "doesn't usually fit" note for; saving again keeps it
   const [unitNudgedFor, setUnitNudgedFor] = useState<string | null>(null);
   const [showFormMore, setShowFormMore]   = useState(false); // category, serving size, nutrition
+  const [showCalendar, setShowCalendar]   = useState(false);
+  const [openPill, setOpenPill]           = useState<'amount' | 'where' | 'date' | null>(null);
+  // Smart defaults: the values Go Good filled in itself, so it can keep them up to
+  // date as the name changes, and never overwrite something the person chose.
+  const autoFillRef   = useRef<{ expiry: string; unit: string }>({ expiry: '', unit: '' });
+  const locTouchedRef = useRef(false);
   // Update a form field and clear its error as soon as the user types in it.
   const setField = (key: string, value: string) => {
     setForm(f => ({ ...f, [key]: value }));
@@ -1355,6 +1392,23 @@ export default function FridgeScreen() {
       return keys.length === Object.keys(e).length ? e : Object.fromEntries(keys.map(k => [k, e[k]]));
     });
   }, [form]);
+  // Fill in where it's kept and its unit from the name. The "good until" date is
+  // never guessed: the person sets it (or reads it off the package).
+  useEffect(() => {
+    if (!showAdd || editItem) return;
+    const name = (form.name || '').trim();
+    if (name.length < 2) return;
+    const fc   = form.foodCategory || getFoodCategory(name);
+    const loc  = locTouchedRef.current ? form.category : suggestLocation(name, fc);
+    const auto = autoFillRef.current;
+    const unitIsAuto = !form.unit || form.unit === auto.unit;
+    const nextUnit   = unitIsAuto ? suggestUnit(name, fc) : form.unit;
+    if (unitIsAuto) auto.unit = nextUnit;
+    if (nextUnit === form.unit && loc === form.category) return;
+    setForm(f => ({ ...f, category: loc, unit: nextUnit }));
+  }, [showAdd, editItem, form.name, form.category, form.foodCategory, form.unit]);
+  const expirySuggested = false;
+
   const [nextId, setNextId]             = useState(100);
   const [sortBy, setSortBy]             = useState<SortBy>('category');
   const [scanning, setScanning]         = useState(false);
@@ -1413,6 +1467,10 @@ export default function FridgeScreen() {
   // saved items in Supabase.
   const hydratedRef = useRef(false);
   const [hydrated, setHydrated] = useState(false);
+  // "Snap your food" card for new accounts. welcomeSnapFree = this free account still
+  // has its one free photo scan (null = not known yet). Dismissed per account.
+  const [welcomeSnapFree, setWelcomeSnapFree] = useState<boolean | null>(null);
+  const [snapCardDismissed, setSnapCardDismissed] = useState(true);
 
   useEffect(() => {
     // New sign-in (or first load): hide the list/empty message until this user's items load.
@@ -1446,39 +1504,30 @@ export default function FridgeScreen() {
       let remote: any[] | null = null;
       let merged: any[] = localItems;
       if (user?.id) {
-        const [hhId, hhName] = await Promise.all([
+        const [hhId, hhName, hhRole] = await Promise.all([
           AsyncStorage.getItem(HOUSEHOLD_KEY),
           AsyncStorage.getItem(HOUSEHOLD_NAME_KEY),
+          AsyncStorage.getItem(HOUSEHOLD_ROLE_KEY),
         ]);
         setHouseholdId(hhId);
         setHouseholdName(hhName);
         loadedHouseholdIdRef.current = hhId;
         remote = await pullItems(user.id, hhId ?? undefined);
-        if (remote && remote.length > 0) {
-          merged = [...localItems];
-          for (const r of remote) {
-            const idx = merged.findIndex(l => l.id === r.id);
-            if (idx === -1) merged.push(r);
-            else if (r.addedAt > merged[idx].addedAt) merged[idx] = r;
-          }
+        if (remote) {
+          // Someone who joined a household leaves their sample items behind
+          // (removed here, then from the server on the next push).
+          const me = user.id;
+          const dropSamples = !!hhId && hhRole === 'member';
+          const keep = (i: any) => !(dropSamples && (!i.ownerId || i.ownerId === me) && isSampleItem(i));
+          merged = mergeWithServer(localItems.filter(keep), remote.filter(keep), me);
         }
       }
 
-      // 3. Sample items are only for brand-new accounts: nothing on this phone AND
-      //    Supabase confirmed there's nothing saved (null = fetch failed, so don't seed).
-      const seeded = await AsyncStorage.getItem('gogood_seed_v3');
-      if (!seeded && merged.length === 0 && (!user?.id || (remote !== null && remote.length === 0))) {
-        merged = makeSeedItems();
-      }
-      if (merged.length > 0 || localItems.length > 0) AsyncStorage.setItem('gogood_seed_v3', '1');
-
-      // 4. One-time cleanup: remove sample items that were wrongly re-added on top of a
-      //    returning user's real items (only when real items are present too).
-      const cleaned = await AsyncStorage.getItem('gogood_seed_cleanup_v1');
-      if (!cleaned) {
-        const hasReal = merged.some(i => !isSeedItem(i));
-        if (hasReal) merged = merged.filter(i => !isSeedItem(i));
-        AsyncStorage.setItem('gogood_seed_cleanup_v1', '1');
+      // 3. The app no longer adds sample items. Remove any this account still has
+      //    (the next sync deletes them from the server too). Partner items are left alone.
+      {
+        const me = user?.id;
+        merged = merged.filter((i: any) => !((!i.ownerId || i.ownerId === me) && (isSeedItem(i) || isSampleItem(i))));
       }
 
       setItems([...merged]); // new array so the save/sync/sweep effects always run once
@@ -1507,7 +1556,7 @@ export default function FridgeScreen() {
     if (!user?.id) return;
     const t = setTimeout(() => {
       AsyncStorage.getItem(HOUSEHOLD_KEY).then(hhId => {
-        pushItems(items, user.id!, hhId ?? undefined);
+        pushItems(items, user.id!, hhId ?? undefined, { deletePartnerItems: true });
       });
     }, 1000);
     return () => clearTimeout(t);
@@ -1515,19 +1564,28 @@ export default function FridgeScreen() {
 
   useEffect(() => {
     if (!householdId) return;
+    const me = user?.id ?? '';
     const ch = subscribeToHouseholdItems(
       householdId,
       row => {
+        markSynced(row, me);
         const item = fromRow(row) as unknown as Item;
-        setItems(prev => prev.some(i => i.id === item.id) ? prev : [...prev, item]);
+        const key = itemKey(item, me);
+        setItems(prev => prev.some(i => itemKey(i, me) === key) ? prev : [...prev, item]);
       },
       row => {
+        markSynced(row, me);
         const item = fromRow(row) as unknown as Item;
-        setItems(prev => prev.map(i => i.id === item.id ? item : i));
+        const key = itemKey(item, me);
+        setItems(prev => prev.map(i => itemKey(i, me) === key ? item : i));
       },
-      id => setItems(prev => prev.filter(i => i.id !== id)),
+      (id, ownerId) => {
+        forgetSynced(id, ownerId);
+        const key = `${ownerId}:${id}`;
+        setItems(prev => prev.filter(i => itemKey(i, me) !== key));
+      },
     );
-    return () => { ch.unsubscribe(); };
+    return () => { supabase.removeChannel(ch); };
   }, [householdId]);
 
   useEffect(() => {
@@ -1684,17 +1742,31 @@ export default function FridgeScreen() {
       setHouseholdId(id);
       setHouseholdName(name);
       if (id !== loadedHouseholdIdRef.current && user?.id) {
+        const me = user.id;
         loadedHouseholdIdRef.current = id;
-        pullItems(user.id, id ?? undefined).then(remote => {
-          if (remote && remote.length > 0) {
-            setItems(remote as unknown as Item[]);
-            const maxId = Math.max(...remote.map((i: any) => i.id), 99);
-            setNextId(maxId + 1);
-            AsyncStorage.setItem('gogood_items', JSON.stringify(remote));
-          }
+        resetPartnerTracking();
+        Promise.all([pullItems(me, id ?? undefined), AsyncStorage.getItem(HOUSEHOLD_ROLE_KEY)]).then(([remote, role]) => {
+          if (!remote) return;
+          const dropSamples = !!id && role === 'member';
+          const isMine = (i: any) => !i.ownerId || i.ownerId === me;
+          const keep = (i: any) => !(dropSamples && isMine(i) && isSampleItem(i));
+          setItems(prev => {
+            // Keep my own items; partner items come from the server. Someone joining
+            // leaves their sample items behind so the shared pantry isn't doubled up.
+            const mine = (prev as any[]).filter(i => isMine(i) && keep(i));
+            const next = mergeWithServer(mine, remote.filter(keep), me) as Item[];
+            AsyncStorage.setItem('gogood_items', JSON.stringify(next));
+            return next;
+          });
         });
       }
     });
+
+    // "Snap your food": is the free snap still available, and was the card dismissed?
+    if (user?.id) {
+      supabase.rpc('welcome_snap_available').then(({ data, error }) => setWelcomeSnapFree(!error && data === true));
+    }
+    AsyncStorage.getItem(SNAP_CARD_DISMISSED_KEY).then(v => setSnapCardDismissed(v === '1'));
 
     // Re-read storage in case foodreport restored an item while this screen was backgrounded
     AsyncStorage.getItem('gogood_items').then(val => {
@@ -1981,6 +2053,10 @@ export default function FridgeScreen() {
     }
     const defaultCat: Category = activeTab === 'all' ? 'fridge' : activeTab;
     setForm({ ...emptyForm(), category: defaultCat });
+    autoFillRef.current = { expiry: '', unit: '' };
+    locTouchedRef.current = activeTab !== 'all';   // adding from the Freezer tab means the freezer
+    setShowCalendar(false);
+    setOpenPill(null);
     setFormErrors({});
     setEditItem(null);
     loadHistory();
@@ -1989,6 +2065,9 @@ export default function FridgeScreen() {
 
   const openEdit = (item: Item) => {
     setFormErrors({});
+    locTouchedRef.current = true;
+    setShowCalendar(false);
+    setOpenPill(null);
     setForm({
       name: item.baseName, qty: String(item.qtyNum), unit: item.unit,
       expiryDate: item.expiryDate, category: item.category,
@@ -2085,15 +2164,9 @@ export default function FridgeScreen() {
       const qtyMatch = (p.quantity || '').match(/^([\d.]+)\s*([a-zA-Z]+)/);
       if (qtyMatch) { qty = qtyMatch[1]; unit = qtyMatch[2].toLowerCase(); }
 
-      // Open Food Facts sometimes has expiration_date in formats like "2026-08" or "08/2026"
-      let expiryDate = '';
-      if (p.expiration_date) {
-        const raw = p.expiration_date.trim();
-        const ymd = raw.match(/^(\d{4})-(\d{2})-?(\d{2})?$/);
-        const mdy = raw.match(/^(\d{2})\/(\d{4})$/);
-        if (ymd) expiryDate = `${ymd[1]}-${ymd[2]}-${ymd[3] || '01'}`;
-        else if (mdy) expiryDate = `${mdy[2]}-${mdy[1]}-01`;
-      }
+      // Never take an expiry date from the product database: it describes some
+      // other package, not this one. The person sets it or scans the printed date.
+      const expiryDate = '';
 
       const productName = p.product_name || name;
       const offCat = categoryFromOffTags(p.categories_tags || []);
@@ -2155,6 +2228,7 @@ export default function FridgeScreen() {
     storeName?: string,
     mode: 'receipt' | 'photo' | 'labels' = 'receipt',
     locationHint: Category | null = null,
+    welcome = false,   // the new-account "Snap your food" photo
   ) => {
     const isPhoto = mode !== 'receipt'; // photo of items or of several labels
     const abort = new AbortController();
@@ -2197,6 +2271,7 @@ export default function FridgeScreen() {
           mode,
           locationHint,
           ocrText: ocrLines?.length ? ocrLines.join('\n').slice(0, 8000) : null,
+          welcome,
         }),
       });
       // Read as text first: if Supabase stops the function (time/memory/size limit) the
@@ -2230,7 +2305,7 @@ export default function FridgeScreen() {
             ?? (isPhoto
               ? 'Try a closer, well-lit photo with labels facing the camera.'
               : 'Make sure the entire receipt is visible, well-lit, and the text is in focus. Screenshots of digital receipts work too.\n\nTip: item number codes on your receipt help us look up exact nutrition info.'),
-          [{ text: 'Try Again', onPress: () => (isPhoto ? scanLabel() : scanReceipt()) }, { text: 'Cancel', style: 'cancel' }],
+          [{ text: 'Try Again', onPress: () => (welcome ? snapYourFood() : isPhoto ? snapFromAdd() : receiptFromAdd()) }, { text: 'Cancel', style: 'cancel' }],
         ), 400);
         return;
       }
@@ -2263,6 +2338,38 @@ export default function FridgeScreen() {
     );
   };
 
+  // "Snap your food": one photo of the fridge, freezer or pantry fills it in.
+  // Pro accounts can always do this (it's the "several items" label scan); free
+  // accounts get it once, when they start.
+  const snapYourFood = () => {
+    if (!isPremium && !welcomeSnapFree) { showPaywall(); return; }
+    const welcome = true; // the server only gives the free snap to free accounts
+    const takeFrom = (loc: Category) => showAlert(
+      `Snap your ${loc}`,
+      'Open it up and fit as much as you can in one well-lit photo, with labels facing you.',
+      [
+        { text: 'Take photo',                onPress: () => doScanReceipt('camera',  undefined, 'labels', loc, welcome) },
+        { text: 'Choose from photo library', onPress: () => doScanReceipt('library', undefined, 'labels', loc, welcome) },
+        { text: 'Cancel', style: 'cancel' },
+      ],
+    );
+    showAlert('What are you snapping?', undefined, [
+      { text: 'Fridge',  onPress: () => takeFrom('fridge') },
+      { text: 'Freezer', onPress: () => takeFrom('freezer') },
+      { text: 'Pantry',  onPress: () => takeFrom('pantry') },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+
+  const showSnapCard = hydrated && !snapCardDismissed && items.length === 0
+    && (isPremium || welcomeSnapFree === true);
+
+  const dismissSnapCard = () => {
+    setSnapCardDismissed(true);
+    AsyncStorage.setItem(SNAP_CARD_DISMISSED_KEY, '1');
+    Haptics.selectionAsync();
+  };
+
   const scanReceipt = () => {
     if (!isPremium) { showPaywall(); return; }
     showAlert(
@@ -2276,6 +2383,22 @@ export default function FridgeScreen() {
     );
   };
 
+
+  // Add sheet tiles: each one opens the camera straight away.
+  const snapFromAdd = (source: 'camera' | 'library' = 'camera') => {
+    if (!isPremium && !welcomeSnapFree) { showPaywall(); return; }
+    const hint: Category | null = activeTab === 'all' ? null : activeTab;
+    doScanReceipt(source, undefined, 'labels', hint, !isPremium);
+  };
+  const receiptFromAdd = (source: 'camera' | 'library' = 'camera') => {
+    if (!isPremium) { showPaywall(); return; }
+    doScanReceipt(source, 'Walmart');
+  };
+  const useExistingPhoto = () => showAlert('Use a photo you already took', undefined, [
+    { text: 'Photo of my food', onPress: () => snapFromAdd('library') },
+    { text: 'Receipt',          onPress: () => receiptFromAdd('library') },
+    { text: 'Cancel', style: 'cancel' },
+  ]);
 
   // Label button: one item (fills the expiry date in this form) or several items
   // (adds them all for review), from the camera or the photo library.
@@ -2430,14 +2553,15 @@ export default function FridgeScreen() {
     const REQUIRED_MSG = 'Make sure to type something here so GoGood can accurately help reduce your food waste.';
     const errors: Record<string, string> = {};
     if (!safeName) errors.name = REQUIRED_MSG;
-    if (!(form.qty || '').trim()) errors.qty = REQUIRED_MSG;
-    else if (!(parseFloat(form.qty) > 0)) errors.qty = 'Enter a number above 0 so GoGood knows how much you have.';
-    if (!(form.unit || '').trim()) errors.unit = REQUIRED_MSG;
-    if (!safeExpiry) errors.expiryDate = REQUIRED_MSG;
-    else if (!/^\d{4}-\d{2}-\d{2}$/.test(safeExpiry) || isNaN(new Date(safeExpiry).getTime())) {
-      errors.expiryDate = 'Enter a date like 2026-05-15 so GoGood can tell when this will go bad.';
+    const qtyStr  = (form.qty || '').trim() || '1';
+    const unitStr = (form.unit || '').trim() || 'count';
+    if (!(parseFloat(qtyStr) > 0)) errors.qty = 'Enter a number above 0 so GoGood knows how much you have.';
+    if (!safeExpiry || !/^\d{4}-\d{2}-\d{2}$/.test(safeExpiry) || isNaN(new Date(safeExpiry).getTime())) {
+      errors.expiryDate = 'Set the date from the package so GoGood can remind you before it goes bad.';
     }
     setFormErrors(errors);
+    if (errors.qty) setOpenPill('amount');
+    else if (errors.expiryDate) setOpenPill('date');
     if (Object.keys(errors).length > 0) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       return;
@@ -2446,6 +2570,7 @@ export default function FridgeScreen() {
     const unitKey = `${safeName}|${form.unit}`.toLowerCase();
     if (unitWarning(safeName, form.unit || '') && unitNudgedFor !== unitKey) {
       setUnitNudgedFor(unitKey);
+      setOpenPill('amount');
       Haptics.selectionAsync();
       return;
     }
@@ -2458,12 +2583,13 @@ export default function FridgeScreen() {
     );
     const batchNum = !editItem && existing.length > 0 ? existing.length + 1 : (editItem ? editItem.batch : 1);
     const built: Item = {
-      id:         editItem ? editItem.id : nextId,
+      id:         editItem ? editItem.id : newItemId(),
+      ...(editItem?.ownerId ? { ownerId: editItem.ownerId } : {}),
       icon:       form.icon || getIcon(safeName),
       name:       safeName,
       baseName:   safeName,
       batch:      batchNum,
-      qty:        (form.qty + ' ' + form.unit).trim(),
+      qty:        (qtyStr + ' ' + unitStr).trim(),
       expiryDate: safeExpiry,
       expires:    getExpiryText(days),
       badge, days,
@@ -2471,8 +2597,8 @@ export default function FridgeScreen() {
       carbs:    parseFloat(form.carbs)   || 0,
       fat:      parseFloat(form.fat)     || 0,
       cal:      parseFloat(form.cal)     || 0,
-      qtyNum:   parseFloat(form.qty)      || 1,
-      unit:     form.unit,
+      qtyNum:   parseFloat(qtyStr)        || 1,
+      unit:     unitStr,
       addedAt:      editItem ? editItem.addedAt : Date.now(),
       foodCategory: form.foodCategory || getFoodCategory(safeName),
       servingSize:  form.servingSize || undefined,
@@ -2505,7 +2631,7 @@ export default function FridgeScreen() {
     if (warning) {
       showAlert(
         'Heads up — storage mismatch',
-        warning,
+        `${warning}\n\nGeneral guidance only. Follow the storage instructions on the package.`,
         [
           { text: 'Change location', style: 'cancel' },
           { text: 'Store here anyway', onPress: () => doSave(built) },
@@ -2866,25 +2992,31 @@ export default function FridgeScreen() {
         <View style={{ flex: 1 }}>
         <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: INVENTORY_FADE_H - 16, paddingBottom: tabSpace + 12 }}>
           <Animated.View style={{ opacity: listFade, transform: [{ translateY: listSlide }] }}>
+            {/* "Snap your food": new accounts with an empty kitchen */}
+            {showSnapCard && (
+              <View style={[styles.snapCard, raised(isDark, 'md')]}>
+                <View style={styles.snapIcon}>
+                  <Ionicons name="camera" size={24} color="#fff" />
+                </View>
+                <Text style={styles.snapTitle}>Snap a photo of your fridge</Text>
+                <Text style={styles.snapSub}>
+                  Take one photo of your fridge, freezer or pantry and GoodBot fills in your kitchen for you.
+                </Text>
+                {!isPremium && <Text style={styles.snapFree}>Your first snap is free</Text>}
+                <TouchableOpacity style={[styles.snapBtn, raisedGreen(isDark)]} onPress={snapYourFood} activeOpacity={0.85}>
+                  <Ionicons name="camera-outline" size={18} color="#fff" />
+                  <Text style={styles.snapBtnText}>Snap a photo</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={dismissSnapCard} hitSlop={10} style={{ marginTop: 12 }}>
+                  <Text style={styles.snapLater}>Not now</Text>
+                </TouchableOpacity>
+              </View>
+            )}
             {/* Don't show "empty" until items have finished loading */}
-            {filtered.length === 0 && !hydrated ? null : filtered.length === 0 ? (
+            {(filtered.length === 0 && !hydrated) || showSnapCard ? null : filtered.length === 0 ? (
               <View style={styles.emptyState}>
                 <Text style={styles.emptyTitle}>{searchQuery || filterFoodCats.length > 0 || filterExpiry.length > 0 || filterNutrition.length > 0 ? 'No matches' : activeTab === 'all' ? 'Your kitchen is empty' : `Your ${activeTab} is empty`}</Text>
                 <Text style={styles.emptySub}>{searchQuery || filterFoodCats.length > 0 || filterExpiry.length > 0 || filterNutrition.length > 0 ? 'Try a different search, or clear your filters.' : activeTab === 'all' ? 'Tap + to add something, or scan a receipt to add a whole trip at once.' : `Nothing in your ${activeTab} yet. Tap + to add something.`}</Text>
-                {!searchQuery && filterFoodCats.length === 0 && filterExpiry.length === 0 && filterNutrition.length === 0 && items.length === 0 && (
-                  <TouchableOpacity
-                    onPress={async () => {
-                      await seedSampleItems();
-                      const raw = await AsyncStorage.getItem('gogood_items');
-                      if (raw) setItems(JSON.parse(raw));
-                      showToast('Sample items loaded');
-                    }}
-                    style={[styles.sfChip, { flex: 0, marginTop: 20, paddingHorizontal: 16, backgroundColor: colors.surface }]}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={[styles.sfChipText, { color: colors.textSub }]}>Load sample items</Text>
-                  </TouchableOpacity>
-                )}
               </View>
             ) : renderItems()}
           </Animated.View>
@@ -2942,145 +3074,233 @@ export default function FridgeScreen() {
         {/* ── Add / Edit ── */}
         <BottomSheet visible={showAdd} onClose={() => setShowAdd(false)}>
           <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} bounces={false} style={{ flexGrow: 0 }} contentContainerStyle={{ paddingBottom: 8 }}>
-            <Text style={styles.sheetTitle}>{editItem ? 'Edit item' : 'Add item'}</Text>
+            <Text style={styles.sheetTitle}>{editItem ? 'Edit item' : 'Add food'}</Text>
 
-            {/* Fill the form from the package */}
-            {editItem ? (
-              <TouchableOpacity style={[styles.scanBtn, styles.scanBtnBarcode, { flex: 0, paddingVertical: 11, marginBottom: 4 }]} onPress={openBarcodeScanner}>
-                <Text style={styles.scanBtnText}>Scan barcode to update nutrition</Text>
-              </TouchableOpacity>
-            ) : (
-              <View style={styles.scanRow}>
-                <TouchableOpacity style={[styles.scanBtn, styles.scanBtnBarcode]} onPress={openBarcodeScanner}>
-                  <Text style={styles.scanBtnText}>Barcode</Text>
-                </TouchableOpacity>
-                <Animated.View style={{ flex: 1, opacity: scanPulse }}>
-                  <TouchableOpacity style={[styles.scanBtn, { width: '100%' }]} onPress={scanLabel} disabled={scanning}>
-                    <Text style={styles.scanBtnText}>{scanning ? 'Scanning…' : 'Label'}</Text>
+            {/* Scan instead of typing: one slim row */}
+            {!editItem && (
+              <View style={styles.scanSlimRow}>
+                {([
+                  { key: 'snap',    icon: 'camera-outline',  label: 'Snap a photo', run: snapFromAdd,    badge: isPremium ? null : welcomeSnapFree ? '1 free' : 'PRO' },
+                  { key: 'receipt', icon: 'receipt-outline', label: 'Receipt',      run: receiptFromAdd, badge: isPremium ? null : 'PRO' },
+                ] as const).map(t => (
+                  <TouchableOpacity
+                    key={t.key}
+                    style={styles.scanSlim}
+                    onPress={() => {
+                      Haptics.selectionAsync();
+                      Keyboard.dismiss();   // the name field opens with the keyboard up; get it out of the way
+                      // Locked for this account: go straight to the upgrade screen
+                      if (!isPremium && (t.key === 'receipt' || !welcomeSnapFree)) { showPaywall(); return; }
+                      showAlert(t.label, undefined, [
+                        { text: 'Take a photo',      onPress: () => t.run('camera') },
+                        { text: 'Choose from photos', onPress: () => t.run('library') },
+                        { text: 'Cancel', style: 'cancel' },
+                      ]);
+                    }}
+                    disabled={scanningReceipt}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons name={t.icon} size={17} color={colors.brand} />
+                    <Text style={styles.scanSlimText} numberOfLines={1}>{t.label}</Text>
+                    {t.badge ? <Text style={styles.scanSlimBadge}>{t.badge}</Text> : null}
                   </TouchableOpacity>
-                </Animated.View>
-                <TouchableOpacity style={styles.scanBtn} onPress={scanReceipt} disabled={scanningReceipt}>
-                  <Text style={styles.scanBtnText}>Receipt</Text>
-                </TouchableOpacity>
-              </View>
-            )}
-
-            {/* Recent items */}
-            {!editItem && itemHistory.length > 0 && !form.name.trim() && (
-              <View style={{ marginTop: 14 }}>
-                <Text style={styles.formLabel}>Recent items</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingBottom: 6 }}>
-                  {itemHistory.map(h => (
-                    <TouchableOpacity key={h.id} onPress={() => prefillFromHistory(h)} style={[styles.formChip, { backgroundColor: colors.surface }]} activeOpacity={0.8}>
-                      <Text style={styles.formChipText} numberOfLines={1}>{h.name}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
+                ))}
               </View>
             )}
 
             {/* Name */}
-            <Text style={[styles.formLabel, { marginTop: 14 }]}>Item name</Text>
             <TextInput
-              style={[styles.formInput, formErrors.name && styles.inputError]}
-              placeholder="e.g. Ribeye steak"
+              style={[styles.formInput, styles.nameInput, formErrors.name && styles.inputError]}
+              placeholder="What is it? e.g. chicken breast"
               placeholderTextColor={colors.placeholder}
               keyboardAppearance={isDark ? 'dark' : 'light'}
               value={form.name}
               onChangeText={v => setField('name', v)}
-              returnKeyType="next"
+              autoFocus={!editItem}
+              autoCapitalize="sentences"
+              returnKeyType="done"
             />
             {formErrors.name ? <Text style={styles.fieldError}>{formErrors.name}</Text> : null}
 
-            {/* Quantity: type it or use − / + */}
-            <Text style={[styles.formLabel, { marginTop: 14 }]}>Quantity</Text>
-            <View style={styles.stepRow}>
-              <TouchableOpacity style={[styles.stepBtn, { backgroundColor: colors.surface }]} onPress={() => setField('qty', String(Math.max(0, Math.round(((parseFloat(form.qty) || 0) - 1) * 100) / 100) || ''))} activeOpacity={0.8}>
-                <Text style={styles.stepText}>−</Text>
-              </TouchableOpacity>
-              <TextInput
-                style={[styles.formInput, styles.stepInput, formErrors.qty && styles.inputError]}
-                placeholder="1"
-                placeholderTextColor={colors.placeholder}
-                keyboardAppearance={isDark ? 'dark' : 'light'}
-                value={form.qty}
-                onChangeText={v => setField('qty', v.replace(/[^0-9.\/]/g, ''))}
-                keyboardType="decimal-pad"
-              />
-              <TouchableOpacity style={[styles.stepBtn, { backgroundColor: colors.surface }]} onPress={() => setField('qty', String(Math.round(((parseFloat(form.qty) || 0) + 1) * 100) / 100))} activeOpacity={0.8}>
-                <Text style={styles.stepText}>+</Text>
-              </TouchableOpacity>
-            </View>
-            {formErrors.qty ? <Text style={styles.fieldError}>{formErrors.qty}</Text> : null}
-
-            {/* Unit: pick one */}
-            <Text style={[styles.formLabel, { marginTop: 14 }]}>Unit</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingBottom: 6 }}>
-              {(form.unit && !UNIT_CHOICES.includes(form.unit) ? [form.unit, ...UNIT_CHOICES] : UNIT_CHOICES).map(u => {
-                const on = form.unit === u;
-                const nudged = !formErrors.unit && unitNudgedFor === `${(form.name || '').trim()}|${form.unit}`.toLowerCase();
-                return (
-                  <TouchableOpacity
-                    key={u}
-                    style={[styles.formChip, { backgroundColor: on ? colors.btnPrimary : colors.surface }, formErrors.unit && { borderColor: '#E0574A' }, on && nudged && { borderColor: '#D69A2D', borderBottomColor: '#D69A2D' }]}
-                    onPress={() => setField('unit', on ? '' : u)}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={[styles.formChipText, on && { color: 'white' }]}>{u}</Text>
+            {/* Recent items, only while the name is empty */}
+            {!editItem && itemHistory.length > 0 && !form.name.trim() && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ marginTop: 10 }} contentContainerStyle={{ gap: 8, paddingBottom: 4 }}>
+                {itemHistory.map(h => (
+                  <TouchableOpacity key={h.id} onPress={() => prefillFromHistory(h)} style={[styles.formChip, { backgroundColor: colors.surface }]} activeOpacity={0.8}>
+                    <Text style={styles.formChipText} numberOfLines={1}>{h.name}</Text>
                   </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-            {formErrors.unit ? <Text style={styles.fieldError}>{formErrors.unit}</Text> : null}
-            {/* Soft check: a unit that doesn't usually fit this item ("1 can of butter") */}
-            {(() => {
-              const shown = unitNudgedFor === `${(form.name || '').trim()}|${form.unit}`.toLowerCase();
-              const warn = shown ? unitWarning((form.name || '').trim(), form.unit || '') : null;
-              if (!warn) return null;
-              return (
-                <View style={{ marginTop: 6 }}>
-                  <Text style={styles.fieldNudge}>{warn.message}</Text>
-                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-                    {warn.suggestions.map(u => (
-                      <TouchableOpacity key={u} style={[styles.formChip, { backgroundColor: colors.surface }]} onPress={() => setField('unit', u)} activeOpacity={0.8}>
-                        <Text style={styles.formChipText}>Use {u}</Text>
+                ))}
+              </ScrollView>
+            )}
+
+            {/* Go Good's guesses as three pills; tap one to change it */}
+            {!!form.name.trim() && (
+              <>
+                <View style={styles.pillRow}>
+                  {([
+                    { key: 'amount', label: 'Amount',     value: `${(form.qty || '').trim() || '1'} ${(form.unit || '').trim() || 'count'}`, error: !!(formErrors.qty || formErrors.unit) },
+                    { key: 'where',  label: 'Kept in',    value: form.category.charAt(0).toUpperCase() + form.category.slice(1),            error: false },
+                    { key: 'date',   label: 'Good until', value: form.expiryDate ? (friendlyDate(form.expiryDate) || form.expiryDate) : 'Set date', error: !!formErrors.expiryDate },
+                  ] as const).map(pl => {
+                    const open = openPill === pl.key;
+                    return (
+                      <TouchableOpacity
+                        key={pl.key}
+                        style={[
+                          styles.pill, { backgroundColor: colors.surface }, raised(isDark),
+                          open && { borderColor: colors.btnPrimary, borderWidth: 1.5 },
+                          pl.error && { borderColor: '#E0574A', borderWidth: 1.5 },
+                        ]}
+                        onPress={() => {
+                          Haptics.selectionAsync();
+                          LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                          setShowCalendar(false);
+                          setOpenPill(open ? null : pl.key);
+                        }}
+                        activeOpacity={0.8}
+                        accessibilityLabel={`${pl.label}: ${pl.value}. Tap to change.`}
+                      >
+                        <Text style={styles.pillLabel}>{pl.label}</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                          {pl.key === 'date' && expirySuggested ? <Ionicons name="sparkles" size={11} color={colors.brand} /> : null}
+                          <Text style={[styles.pillValue, pl.key === 'date' && !form.expiryDate && { color: colors.brand }]} numberOfLines={1}>{pl.value}</Text>
+                        </View>
                       </TouchableOpacity>
-                    ))}
-                  </View>
+                    );
+                  })}
                 </View>
-              );
-            })()}
 
-            {/* Expiry */}
-            <Text style={[styles.formLabel, { marginTop: 14 }]}>Expiry date</Text>
-            <TextInput
-              style={[styles.formInput, formErrors.expiryDate && styles.inputError]}
-              placeholder="YYYY-MM-DD, e.g. 2026-05-15"
-              placeholderTextColor={colors.placeholder}
-              keyboardAppearance={isDark ? 'dark' : 'light'}
-              value={form.expiryDate}
-              onChangeText={v => setField('expiryDate', v)}
-              keyboardType="numbers-and-punctuation"
-              returnKeyType="done"
-            />
-            {formErrors.expiryDate ? <Text style={styles.fieldError}>{formErrors.expiryDate}</Text> : null}
+                {openPill === 'amount' && (
+                  <View style={[styles.pillPanel, { backgroundColor: colors.surfaceAlt }]}>
+                <View style={styles.stepRow}>
+                  <TouchableOpacity style={[styles.stepBtn, { backgroundColor: colors.surface }]} onPress={() => setField('qty', String(Math.max(0, Math.round(((parseFloat(form.qty) || 0) - 1) * 100) / 100) || ''))} activeOpacity={0.8}>
+                    <Text style={styles.stepText}>−</Text>
+                  </TouchableOpacity>
+                  <TextInput
+                    style={[styles.formInput, styles.stepInput, formErrors.qty && styles.inputError]}
+                    placeholder="1"
+                    placeholderTextColor={colors.placeholder}
+                    keyboardAppearance={isDark ? 'dark' : 'light'}
+                    value={form.qty}
+                    onChangeText={v => setField('qty', v.replace(/[^0-9.\/]/g, ''))}
+                    keyboardType="decimal-pad"
+                  />
+                  <TouchableOpacity style={[styles.stepBtn, { backgroundColor: colors.surface }]} onPress={() => setField('qty', String(Math.round(((parseFloat(form.qty) || 0) + 1) * 100) / 100))} activeOpacity={0.8}>
+                    <Text style={styles.stepText}>+</Text>
+                  </TouchableOpacity>
+                </View>
+                {formErrors.qty ? <Text style={styles.fieldError}>{formErrors.qty}</Text> : null}
 
-            {/* Where it's kept */}
-            <Text style={[styles.formLabel, { marginTop: 14 }]}>Location</Text>
-            <View style={styles.segment}>
-              {(['fridge', 'freezer', 'pantry'] as const).map(cat => (
-                <TouchableOpacity
-                  key={cat}
-                  style={[styles.segmentBtn, form.category === cat && [{ backgroundColor: colors.surface }, raised(isDark)]]}
-                  onPress={() => setForm(f => ({ ...f, category: cat }))}
-                  activeOpacity={0.8}
-                >
-                  <Text style={[styles.segmentText, { color: form.category === cat ? colors.text : colors.textSub }]}>
-                    {cat.charAt(0).toUpperCase() + cat.slice(1)}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+                {/* Unit: pick one */}
+                <ScrollView style={{ marginTop: 8 }} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingBottom: 6 }}>
+                  {(form.unit && !UNIT_CHOICES.includes(form.unit) ? [form.unit, ...UNIT_CHOICES] : UNIT_CHOICES).map(u => {
+                    const on = form.unit === u;
+                    const nudged = !formErrors.unit && unitNudgedFor === `${(form.name || '').trim()}|${form.unit}`.toLowerCase();
+                    return (
+                      <TouchableOpacity
+                        key={u}
+                        style={[styles.formChip, { backgroundColor: on ? colors.btnPrimary : colors.surface }, formErrors.unit && { borderColor: '#E0574A' }, on && nudged && { borderColor: '#D69A2D', borderBottomColor: '#D69A2D' }]}
+                        onPress={() => setField('unit', on ? '' : u)}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={[styles.formChipText, on && { color: 'white' }]}>{u}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+                {formErrors.unit ? <Text style={styles.fieldError}>{formErrors.unit}</Text> : null}
+                {/* Soft check: a unit that doesn't usually fit this item ("1 can of butter") */}
+                {(() => {
+                  const shown = unitNudgedFor === `${(form.name || '').trim()}|${form.unit}`.toLowerCase();
+                  const warn = shown ? unitWarning((form.name || '').trim(), form.unit || '') : null;
+                  if (!warn) return null;
+                  return (
+                    <View style={{ marginTop: 6 }}>
+                      <Text style={styles.fieldNudge}>{warn.message}</Text>
+                      <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                        {warn.suggestions.map(u => (
+                          <TouchableOpacity key={u} style={[styles.formChip, { backgroundColor: colors.surface }]} onPress={() => setField('unit', u)} activeOpacity={0.8}>
+                            <Text style={styles.formChipText}>Use {u}</Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    </View>
+                  );
+                })()}
+
+                  </View>
+                )}
+
+                {openPill === 'where' && (
+                  <View style={[styles.pillPanel, { backgroundColor: colors.surfaceAlt }]}>
+                <View style={styles.segment}>
+                  {(['fridge', 'freezer', 'pantry'] as const).map(cat => (
+                    <TouchableOpacity
+                      key={cat}
+                      style={[styles.segmentBtn, form.category === cat && [{ backgroundColor: colors.surface }, raised(isDark)]]}
+                      onPress={() => { locTouchedRef.current = true; Haptics.selectionAsync(); setForm(f => ({ ...f, category: cat })); LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut); setOpenPill(null); }}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={[styles.segmentText, { color: form.category === cat ? colors.text : colors.textSub }]}>
+                        {cat.charAt(0).toUpperCase() + cat.slice(1)}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                  </View>
+                )}
+
+                {openPill === 'date' && (
+                  <View style={[styles.pillPanel, { backgroundColor: colors.surfaceAlt }]}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <Text style={[styles.expiryRel, { flex: 1 }]}>
+                        {form.expiryDate ? relativeDays(form.expiryDate) : 'Check the package for its date'}
+                      </Text>
+                      <TouchableOpacity
+                        style={[styles.expiryIconBtn, showCalendar && { backgroundColor: colors.chipBg }]}
+                        onPress={() => { Haptics.selectionAsync(); LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut); setShowCalendar(v => !v); }}
+                        accessibilityLabel="Pick a date on a calendar"
+                      >
+                        <Ionicons name="calendar-outline" size={20} color={colors.brand} />
+                      </TouchableOpacity>
+                      <Animated.View style={{ opacity: scanning ? scanPulse : 1 }}>
+                        <TouchableOpacity style={styles.expiryIconBtn} onPress={() => scanSingleLabel('camera')} disabled={scanning} accessibilityLabel="Read the date from the package">
+                          <Ionicons name="scan-outline" size={20} color={colors.brand} />
+                        </TouchableOpacity>
+                      </Animated.View>
+                    </View>
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                  {quickExpiryChoices(form.category).map(c => {
+                    const iso = dateInDays(c.days);
+                    const on = form.expiryDate === iso && !expirySuggested;
+                    return (
+                      <TouchableOpacity
+                        key={c.label}
+                        style={[styles.formChip, { flex: 1, paddingHorizontal: 4, alignItems: 'center', backgroundColor: on ? colors.btnPrimary : colors.surface }]}
+                        onPress={() => { Haptics.selectionAsync(); setField('expiryDate', iso); setShowCalendar(false); LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut); setOpenPill(null); }}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={[styles.formChipText, on && { color: 'white' }]} numberOfLines={1}>{c.label}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                {showCalendar && (
+                  <MiniCalendar
+                    value={form.expiryDate}
+                    onChange={iso => { setField('expiryDate', iso); LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut); setShowCalendar(false); setOpenPill(null); }}
+                    colors={colors}
+                  />
+                )}
+                  </View>
+                )}
+
+                {formErrors.qty ? <Text style={styles.fieldError}>{formErrors.qty}</Text> : null}
+                {formErrors.expiryDate ? <Text style={styles.fieldError}>{formErrors.expiryDate}</Text> : null}
+                <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 8, lineHeight: 15 }}>Use the date on the package, and trust your senses.</Text>
+              </>
+            )}
 
             {/* Optional extras, tucked away */}
             <TouchableOpacity
@@ -3088,7 +3308,7 @@ export default function FridgeScreen() {
               onPress={() => { LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut); setShowFormMore(v => !v); }}
               activeOpacity={0.7}
             >
-              <Text style={styles.moreToggleText}>{showFormMore ? 'Hide details' : 'Category, serving size and nutrition'}</Text>
+              <Text style={styles.moreToggleText}>{showFormMore ? 'Hide details' : 'Category, nutrition and barcode'}</Text>
               <Text style={[styles.moreToggleText, { transform: [{ rotate: showFormMore ? '90deg' : '0deg' }] }]}>›</Text>
             </TouchableOpacity>
             {showFormMore && (
@@ -3109,6 +3329,27 @@ export default function FridgeScreen() {
                     );
                   })}
                 </ScrollView>
+
+                {/* Barcode: fills in nutrition (and the name) from the package */}
+                <TouchableOpacity
+                  style={[styles.barcodeRow, { backgroundColor: colors.surface }, raised(isDark)]}
+                  onPress={() => { Haptics.selectionAsync(); openBarcodeScanner(); }}
+                  activeOpacity={0.85}
+                  accessibilityLabel="Scan the barcode to fill in nutrition"
+                >
+                  <View style={styles.addTileIcon}>
+                    <MaterialCommunityIcons name="barcode-scan" size={22} color={colors.brand} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.addTileTitle}>Scan the barcode</Text>
+                    <Text style={[styles.addTileSub, { textAlign: 'left' }]}>Fills in serving size and nutrition from the package</Text>
+                  </View>
+                  {!isPremium ? (
+                    <View style={[styles.addTileBadge, { position: 'relative', top: 0, right: 0 }]}><Text style={styles.addTileBadgeText}>PRO</Text></View>
+                  ) : (
+                    <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+                  )}
+                </TouchableOpacity>
 
                 <Text style={[styles.formLabel, { marginTop: 14 }]}>Serving size</Text>
                 <TextInput
@@ -3144,7 +3385,7 @@ export default function FridgeScreen() {
               <Text style={styles.addConfirmText}>
                 {unitNudgedFor === `${(form.name || '').trim()}|${form.unit}`.toLowerCase() && unitWarning((form.name || '').trim(), form.unit || '')
                   ? (editItem ? 'Save anyway' : 'Add anyway')
-                  : editItem ? 'Save changes' : `Add to ${form.category}`}
+                  : editItem ? 'Save changes' : form.name.trim() ? `Add ${form.name.trim().length > 24 ? form.name.trim().slice(0, 22) + '…' : form.name.trim()}` : 'Add'}
               </Text>
             </TouchableOpacity>
           </ScrollView>
@@ -3433,6 +3674,7 @@ export default function FridgeScreen() {
                 );
               })
             )}
+            <Text style={{ fontSize: 11, color: colors.textMuted, textAlign: 'center', marginTop: 10, lineHeight: 15 }}>Dates are the ones you set. Check the package and trust your senses.</Text>
             <View style={{ height: 20 }} />
           </ScrollView>
           {/* Items fade out as they slide up under the Good Bot bubble */}
@@ -3527,6 +3769,14 @@ function createStyles(c: ThemeColors, compact = false, isDark = false) { return 
   scroll:                { flex: 1, paddingHorizontal: 16 },
   // Same look as the shopping list's empty message
   emptyState:            { alignItems: 'center', paddingHorizontal: 24, paddingTop: 56 },
+  snapCard:              { marginHorizontal: 16, marginTop: 8, marginBottom: 16, padding: 20, borderRadius: 20, backgroundColor: c.surface, alignItems: 'center' },
+  snapIcon:              { width: 52, height: 52, borderRadius: 26, backgroundColor: c.teal, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  snapTitle:             { fontSize: 21, fontWeight: '700', color: c.text, fontFamily: 'Fraunces_600SemiBold', marginBottom: 6 },
+  snapSub:               { fontSize: 14, color: c.textSub, textAlign: 'center', lineHeight: 21 },
+  snapFree:              { fontSize: 13, fontWeight: '700', color: c.brand, marginTop: 10 },
+  snapBtn:               { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 16, paddingVertical: 14, borderRadius: 14, backgroundColor: c.btnPrimary },
+  snapBtnText:           { color: '#fff', fontSize: 16, fontWeight: '700' },
+  snapLater:             { fontSize: 14, color: c.textSub, fontWeight: '600' },
   emptyTitle:            { fontSize: 20, fontWeight: '700', color: c.text, marginBottom: 8, fontFamily: 'Fraunces_600SemiBold' },
   emptySub:              { fontSize: 14, color: c.textSub, textAlign: 'center', lineHeight: 21 },
 
@@ -3625,6 +3875,36 @@ function createStyles(c: ThemeColors, compact = false, isDark = false) { return 
   sfSectionSummary:      { flex: 1, textAlign: 'right', fontSize: 12, fontWeight: '500', marginLeft: 12 },
   sfFooterBtn:           { flex: 1, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center', ...raised(isDark, 'md') },
   scanRow:               { flexDirection: 'row', gap: 8, marginTop: 2 },
+  addTiles:              { flexDirection: 'row', gap: 10, marginTop: 4 },
+  addTile:               { flex: 1, borderRadius: 16, paddingVertical: 14, paddingHorizontal: 10, alignItems: 'center' },
+  addTileIcon:           { width: 42, height: 42, borderRadius: 21, backgroundColor: c.chipBg, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
+  addTileTitle:          { fontSize: 13, fontWeight: '700', color: c.text, textAlign: 'center' },
+  addTileSub:            { fontSize: 11, color: c.textSub, textAlign: 'center', marginTop: 3, lineHeight: 14 },
+  addTileBadge:          { position: 'absolute', top: 6, right: 6, backgroundColor: c.chipBg, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 2 },
+  addTileBadgeText:      { fontSize: 9, fontWeight: '800', color: c.brand, letterSpacing: 0.4 },
+  barcodeRow:            { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 16, padding: 12, marginTop: 14 },
+  scanSlimRow:           { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  scanSlim:              { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 11, borderRadius: 12, backgroundColor: c.chipBg },
+  scanSlimMain:          { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, paddingLeft: 8 },
+  scanSlimDivider:       { width: StyleSheet.hairlineWidth, backgroundColor: c.brand, opacity: 0.25, marginVertical: 8 },
+  scanSlimSide:          { width: 38, alignItems: 'center', justifyContent: 'center' },
+  scanSlimText:          { fontSize: 13, fontWeight: '700', color: c.brand },
+  scanSlimBadge:         { fontSize: 9, fontWeight: '800', color: c.brand, opacity: 0.7, letterSpacing: 0.4 },
+  scanSlimIcon:          { width: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: c.chipBg },
+  nameInput:             { fontSize: 17, paddingVertical: 14 },
+  pillRow:               { flexDirection: 'row', gap: 8, marginTop: 12 },
+  pill:                  { flex: 1, borderRadius: 14, paddingVertical: 9, paddingHorizontal: 10, borderWidth: 1.5, borderColor: 'transparent' },
+  pillLabel:             { fontSize: 10.5, fontWeight: '600', color: c.textMuted, marginBottom: 2 },
+  pillValue:             { fontSize: 14, fontWeight: '700', color: c.text, flexShrink: 1 },
+  pillPanel:             { marginTop: 10, padding: 12, borderRadius: 16 },
+  addFromPhotos:         { fontSize: 12, fontWeight: '600', color: c.brand },
+  orRow:                 { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 16, marginBottom: 10 },
+  orLine:                { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: c.border },
+  orText:                { fontSize: 12, fontWeight: '600', color: c.textMuted },
+  expiryCard:            { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 14, paddingVertical: 10, paddingLeft: 14, paddingRight: 6 },
+  expiryDateText:        { fontSize: 16, fontWeight: '700', color: c.text },
+  expiryRel:             { fontSize: 12, fontWeight: '500', color: c.textSub },
+  expiryIconBtn:         { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   // Add / Edit form — same look as the shopping list's Add item sheet
   sheetTitle:            { fontSize: 18, fontWeight: '700', color: c.text, fontFamily: 'Fraunces_600SemiBold', marginBottom: 14 },
   formLabel:             { fontSize: 12, fontWeight: '600', color: c.textSub, marginBottom: 6 },

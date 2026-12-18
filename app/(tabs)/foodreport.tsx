@@ -1013,6 +1013,7 @@ export default function FoodReportScreen() {
                 <Text style={styles.heroBarLabel}>
                   {Math.round(rescueRate * 100)}% of your food was used before it went bad
                 </Text>
+                <Text style={{ fontSize: 10.5, color: 'rgba(255,255,255,0.55)', marginTop: 6 }}>Dollar amounts are estimates based on typical prices.</Text>
               </View>
               </Animated.View>
 

@@ -17,7 +17,7 @@ import {
   type SavedRecipe, type Collection,
   loadSavedRecipes, persistSavedRecipes, loadCollections, persistCollections,
 } from './lib/collections';
-import { addToShoppingList, addToHouseholdShoppingList } from './lib/shopping-list';
+import { addToShoppingList, addToHouseholdShoppingList, alreadyOnList, addedMessage } from './lib/shopping-list';
 import { HOUSEHOLD_KEY } from './lib/household';
 import FoodIcon from '@/components/food-icon';
 import BottomSheet from '@/components/bottom-sheet';
@@ -251,16 +251,17 @@ export default function SocialRecipeImportScreen() {
       recipeName: extracted.name,
     }));
     const householdId = await AsyncStorage.getItem(HOUSEHOLD_KEY);
-    if (householdId) {
-      await addToHouseholdShoppingList(householdId, newItems);
-    } else {
-      await addToShoppingList(newItems);
+    const dupes = await alreadyOnList(householdId, newItems).catch(() => new Set<string>());
+    try {
+      if (householdId) await addToHouseholdShoppingList(householdId, newItems);
+      else await addToShoppingList(newItems);
+    } catch {
+      showAlert("Couldn't add those", 'Check your internet connection and try again.');
+      return;
     }
     setAddedToList(true);
-    showAlert(
-      'Added to your shopping list',
-      `${newItems.length} ingredient${newItems.length !== 1 ? 's' : ''} added to your shopping list.`,
-    );
+    const m = addedMessage(newItems.length, dupes.size);
+    showAlert(m.title, m.body);
   };
 
   const handleSave = async (collectionId: string) => {
@@ -474,6 +475,7 @@ export default function SocialRecipeImportScreen() {
                   <Text style={styles.sourceText}>From {platform === 'Web' ? 'the web' : platform}</Text>
                 </View>
                 <Text style={styles.recipeName}>{extracted.name}</Text>
+                <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 4 }}>Saved for your own use. This recipe belongs to its creator.</Text>
                 {macros && (
                   <View style={{ marginTop: 12 }}>
                     <MacroBar macros={macros} title="Per serving" />

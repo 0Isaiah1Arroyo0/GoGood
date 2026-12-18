@@ -335,6 +335,7 @@ serve(async (req) => {
       mode = 'receipt',          // 'receipt' | 'photo' (items in a fridge/pantry/counter) | 'labels' (several product labels) | 'expiry' (one label's date)
       locationHint = null,       // 'fridge' | 'freezer' | 'pantry' when the user says where the photo was taken
       ocrText = null,            // text the phone already read from the photo (Apple Vision / ML Kit), if available
+      welcome = false,           // the new-account "Snap your food" photo (one free scan, see welcome_snaps)
     } = await req.json()
     const isLabels = mode === 'labels'
     const isPhoto = mode === 'photo' || isLabels   // both are pictures of products, not receipts
@@ -364,24 +365,41 @@ serve(async (req) => {
     const admin = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '')
     const isPro = (await proStatus(user.id)).pro
     const monthlyLimit = isPro ? PRO_MONTHLY_SCANS : FREE_MONTHLY_SCANS
-    const { data: use, error: useErr } = await admin.rpc('scan_use', { p_user: user.id, p_limit: monthlyLimit })
-    if (useErr) console.log('[scan-receipt] scan_use failed:', useErr.message) // don't block scans over a counter problem
-    const useRow = Array.isArray(use) ? use[0] : use
-    if (!useErr && useRow && !useRow.allowed) {
-      return json({
-        sessionId: null, items: [], error: 'scan_limit', limit: monthlyLimit, used: useRow.used, pro: isPro,
-        message: isPro
-          ? `You've used all ${monthlyLimit} scans for this month. They reset on the 1st. Barcode scanning still works.`
-          : `Free accounts get ${monthlyLimit} scans a month. Go Good Pro gives you ${PRO_MONTHLY_SCANS}. Barcode scanning still works.`,
-      })
+
+    // The one free welcome snap: free accounts only, photos only, once per account.
+    // It skips the monthly count entirely; a failed scan gives it back.
+    let welcomeClaimed = false
+    if (welcome === true && isPhoto && !isPro) {
+      const { data: got, error: claimErr } = await admin.rpc('welcome_snap_claim', { p_user: user.id })
+      if (claimErr) console.log('[scan-receipt] welcome_snap_claim failed:', claimErr.message)
+      welcomeClaimed = !claimErr && got === true
     }
-    counted = !useErr
-    const refund = async () => {
-      if (!counted) return
-      counted = false
-      try { await admin.rpc('scan_refund', { p_user: user.id }) } catch { /* best-effort */ }
+    if (welcomeClaimed) {
+      refundScan = async () => {
+        if (!welcomeClaimed) return
+        welcomeClaimed = false
+        try { await admin.rpc('welcome_snap_release', { p_user: user.id }) } catch { /* best-effort */ }
+      }
+    } else {
+      const { data: use, error: useErr } = await admin.rpc('scan_use', { p_user: user.id, p_limit: monthlyLimit })
+      if (useErr) console.log('[scan-receipt] scan_use failed:', useErr.message) // don't block scans over a counter problem
+      const useRow = Array.isArray(use) ? use[0] : use
+      if (!useErr && useRow && !useRow.allowed) {
+        return json({
+          sessionId: null, items: [], error: 'scan_limit', limit: monthlyLimit, used: useRow.used, pro: isPro,
+          message: isPro
+            ? `You've used all ${monthlyLimit} scans for this month. They reset on the 1st. Barcode scanning still works.`
+            : `Free accounts get ${monthlyLimit} scans a month. Go Good Pro gives you ${PRO_MONTHLY_SCANS}. Barcode scanning still works.`,
+        })
+      }
+      counted = !useErr
+      const refund = async () => {
+        if (!counted) return
+        counted = false
+        try { await admin.rpc('scan_refund', { p_user: user.id }) } catch { /* best-effort */ }
+      }
+      refundScan = refund
     }
-    refundScan = refund
 
     // ── One label: just find its expiry date ──
     if (mode === 'expiry') {
@@ -546,10 +564,11 @@ Each object must have exactly these fields:
 
 EXPIRY:
 - If a date is printed ("best by", "best if used by", "use by", "sell by", "exp", or a bare date stamp), set estimatedExpiryDays to the days from today (${todayStr}) to that date — negative if it has passed. Month/year only → last day of that month.
-- Otherwise use typical shelf life for a recently bought item of that kind (raw meat 2-3, milk 10, yogurt 21, eggs 35, berries 5, leafy greens 5, bread 5, condiments 180-365, canned goods 730, frozen items 90-180), or null for indefinitely shelf-stable items.
+- If no date is printed and readable on that item, set estimatedExpiryDays to null. NEVER guess or estimate a shelf life; only report a date you can actually read.
 
 RULES:
 - One entry per distinct item; identical items are one entry with a higher qty.
+- Each name comes from ONE package only. Never combine words from two different packages or labels into one name (e.g. a bread bag next to a chicken package is two items, not "Chicken Bread"). If a label is hard to read, use a short plain name for what the item clearly is (e.g. "Bread").
 - Include partly hidden items if you can still tell what they are. Skip only things you truly can't identify.
 - SKIP non-food items (cleaning supplies, medicine, empty containers, the fridge itself).
 ${locationHint ? `- The user says this photo is of their ${locationHint}. Set estimatedCategory to "${locationHint}" unless an item clearly belongs elsewhere.` : '- estimatedCategory: frozen → "freezer"; dairy/produce/meat/deli → "fridge"; everything else → "pantry".'}
@@ -739,7 +758,10 @@ ${locationHint ? `- The user says this photo is of their ${locationHint}. Set es
     const today = new Date()
     const toExpiryDate = (days: number | null): string | null => {
       if (days === null || days === undefined) return null
-      if (!isLabels && days <= 0) return null   // label scans can read a date that has already passed
+      // Only dates actually printed on a label are kept. Receipts and plain photos
+      // can't show an expiry date, so anything there would be a guess: the person
+      // sets those dates themselves on the review screen.
+      if (!isLabels) return null
       const d = new Date(today)
       d.setDate(d.getDate() + days)
       return d.toISOString().slice(0, 10)

@@ -309,10 +309,10 @@ export function subscribeToHouseholdItems(
   householdId: string,
   onInsert: (row: any) => void,
   onUpdate: (row: any) => void,
-  onDelete: (id: number) => void,
+  onDelete: (id: number, ownerId: string) => void,
 ): RealtimeChannel {
   return supabase
-    .channel(`hh-items-${householdId}`)
+    .channel(`hh-items-${householdId}-${Math.random().toString(36).slice(2, 10)}`)
     .on('postgres_changes', {
       event: 'INSERT', schema: 'public', table: 'food_items',
       filter: `household_id=eq.${householdId}`,
@@ -321,9 +321,10 @@ export function subscribeToHouseholdItems(
       event: 'UPDATE', schema: 'public', table: 'food_items',
       filter: `household_id=eq.${householdId}`,
     }, p => onUpdate(p.new))
+    // Realtime can't filter deletes, and a deleted row only carries its key
+    // (id + owner); the screen ignores keys it doesn't have.
     .on('postgres_changes', {
       event: 'DELETE', schema: 'public', table: 'food_items',
-      filter: `household_id=eq.${householdId}`,
-    }, p => onDelete(p.old?.id))
+    }, p => { if (p.old?.id != null && p.old?.user_id) onDelete(p.old.id, p.old.user_id); })
     .subscribe();
 }

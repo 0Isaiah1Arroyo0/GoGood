@@ -2,7 +2,7 @@ import EdgeFade from '@/components/edge-fade';
 import { useTabBarSpace } from '@/components/tab-bar-space';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  TextInput, Alert, ActivityIndicator, Animated, Easing,
+  TextInput, Alert, ActivityIndicator, Animated, Easing, Keyboard,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import BottomSheet from '@/components/bottom-sheet';
@@ -228,6 +228,7 @@ export default function HouseholdScreen() {
 
   const handleInvite = async () => {
     if (!household || !user?.id || !inviteEmail.trim()) return;
+    Keyboard.dismiss();
     if (!isValidEmail(inviteEmail)) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       showAlert('Invalid email', 'Please enter a valid email address.');
@@ -263,6 +264,7 @@ export default function HouseholdScreen() {
 
   const handleJoin = async () => {
     if (!user?.id || !joinCode.trim()) return;
+    Keyboard.dismiss();
     setJoining(true);
     const result = await acceptInviteByToken(joinCode.trim(), user.id, userEmail);
     setJoining(false);

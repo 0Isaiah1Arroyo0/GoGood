@@ -115,7 +115,7 @@ export function parseRecipe(content: string): ParsedRecipe | null {
 function Rich({ text, style, boldColor }: { text: string; style: any; boldColor: string }) {
   const parts = text.split(/(\*\*.*?\*\*)/g);
   return (
-    <Text style={style}>
+    <Text style={style} lineBreakStrategyIOS="standard">
       {parts.map((p, i) => p.startsWith('**') && p.endsWith('**')
         ? <Text key={i} style={{ fontWeight: '700', color: boldColor }}>{p.slice(2, -2)}</Text>
         : p)}
@@ -243,7 +243,7 @@ const s = StyleSheet.create({
   stepRow:    { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   stepNum:    { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', marginTop: -2 },
   stepNumText:{ fontSize: 13, fontWeight: '700' },
-  stepText:   { flex: 1, fontSize: 15, lineHeight: 22 },
+  stepText:   { flex: 1, minWidth: 0, flexShrink: 1, fontSize: 15, lineHeight: 22 },
   note:       { borderRadius: 14, padding: 14, gap: 8 },
   noteRow:    { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   dot:        { width: 5, height: 5, borderRadius: 3, marginTop: 8 },

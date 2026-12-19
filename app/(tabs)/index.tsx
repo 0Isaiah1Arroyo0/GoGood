@@ -182,7 +182,7 @@ const FOOD_CATEGORIES: Record<string, string> = {
   'octopus': 'Fish & Seafood', 'crawfish': 'Fish & Seafood', 'pollock': 'Fish & Seafood',
   'mackerel': 'Fish & Seafood', 'flounder': 'Fish & Seafood',
   // Dairy
-  'cottage cheese': 'Dairy', 'cream cheese': 'Dairy', 'string cheese': 'Dairy',
+  'cottage cheese': 'Dairy', 'cream cheese': 'Dairy', 'string cheese': 'Snacks & Sweets',
   'greek yogurt': 'Dairy', 'oat milk': 'Dairy', 'almond milk': 'Dairy',
   'soy milk': 'Dairy', 'coconut milk': 'Dairy', 'half and half': 'Dairy',
   'heavy cream': 'Dairy', 'sour cream': 'Dairy', 'whipping cream': 'Dairy',
@@ -383,7 +383,7 @@ const FOOD_CATEGORIES: Record<string, string> = {
   'kettle corn': 'Snacks & Sweets', 'beef jerky': 'Snacks & Sweets',
   'turkey jerky': 'Snacks & Sweets', 'meat stick': 'Snacks & Sweets',
   'slim jim': 'Snacks & Sweets', 'cheese stick': 'Snacks & Sweets',
-  'string cheese': 'Snacks & Sweets', 'babybel': 'Snacks & Sweets',
+  'babybel': 'Snacks & Sweets',
   'yogurt cup': 'Snacks & Sweets', 'applesauce pouch': 'Snacks & Sweets',
   'nut bar': 'Snacks & Sweets', 'larabar': 'Snacks & Sweets', 'rxbar': 'Snacks & Sweets',
   'kind bar': 'Snacks & Sweets', 'clif bar': 'Snacks & Sweets',
@@ -3754,7 +3754,6 @@ function createStyles(c: ThemeColors, compact = false, isDark = false) { return 
 
   // Sort bar
   sortBar:               { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 8 },
-  collapseAllBtn:        { alignSelf: 'flex-end', paddingHorizontal: 16, paddingBottom: 6, paddingTop: 0, ...raised(isDark) },
   collapseAllText:       { fontSize: 12, fontWeight: '600' },
   collapseAllBtn:        { paddingVertical: 7, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface, ...raised(isDark) },
   sortBarLeft:           { flex: 1, alignItems: 'flex-start' },

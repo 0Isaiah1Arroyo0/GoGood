@@ -224,9 +224,9 @@ export default function TabLayout() {
     <PendingInvitePrompt />
     <Tabs
       tabBar={(props) => <FloatingDock {...props} />}
-      sceneContainerStyle={{ backgroundColor: colors.bg }}
       screenOptions={{
         headerShown: false,
+        sceneStyle: { backgroundColor: colors.bg },
         tabBarActiveTintColor:   colors.teal,
         tabBarInactiveTintColor: colors.textMuted,
       }}

@@ -10,6 +10,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as Haptics from 'expo-haptics';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '../context/auth';
+import { friendlyAuthError } from '../lib/auth-errors';
 import { useTheme } from '../context/theme';
 import { useAuthStyles, IconBadge, BackButton } from '@/components/auth-ui';
 import * as WebBrowser from 'expo-web-browser';
@@ -151,9 +152,7 @@ export default function SignupScreen() {
     setLoading(false);
     if (err) {
       shake();
-      setError(err.message.includes('already registered')
-        ? 'An account with this email already exists'
-        : err.message);
+      setError(friendlyAuthError(err));
     } else {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       await AsyncStorage.setItem('gogood_profile', JSON.stringify({

@@ -9,6 +9,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '../context/auth';
+import { friendlyAuthError } from '../lib/auth-errors';
 import { useAuthStyles, IconBadge, BackButton } from '@/components/auth-ui';
 import { showAlert } from '@/components/dialog';
 
@@ -78,9 +79,7 @@ export default function LoginScreen() {
     const { error: err } = await signIn(email.trim().toLowerCase(), password);
     setLoading(false);
     if (err) {
-      setError(err.message === 'Invalid login credentials'
-        ? 'Incorrect email or password'
-        : err.message);
+      setError(friendlyAuthError(err));
       return;
     }
     // The menu restores the saved profile (name, photo, preferences) from the account.
@@ -126,7 +125,7 @@ export default function LoginScreen() {
     setLoading(true); setError('');
     const { error: err } = await resetPassword(email.trim().toLowerCase());
     setLoading(false);
-    if (err) setError(err.message);
+    if (err) setError(friendlyAuthError(err));
     else setResetSent(true);
   };
 

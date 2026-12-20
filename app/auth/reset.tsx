@@ -4,6 +4,7 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { supabase } from '../lib/supabase';
+import { friendlyAuthError } from '../lib/auth-errors';
 import { useAuthStyles, IconBadge } from '@/components/auth-ui';
 
 type ResetState = 'loading' | 'form' | 'success' | 'error';
@@ -34,7 +35,7 @@ export default function ResetScreen() {
       }
       if (params.code) {
         const { error } = await supabase.auth.exchangeCodeForSession(params.code);
-        if (error) { setState('error'); setMessage(error.message); return; }
+        if (error) { setState('error'); setMessage(friendlyAuthError(error, 'The reset link may have expired. Request a new one from the sign in screen.')); return; }
         setState('form');
         return;
       }
@@ -43,7 +44,7 @@ export default function ResetScreen() {
           token_hash: params.token_hash,
           type: params.type as any,
         });
-        if (error) { setState('error'); setMessage(error.message); return; }
+        if (error) { setState('error'); setMessage(friendlyAuthError(error, 'The reset link may have expired. Request a new one from the sign in screen.')); return; }
         setState('form');
         return;
       }
@@ -60,7 +61,7 @@ export default function ResetScreen() {
     setMessage('');
     const { error } = await supabase.auth.updateUser({ password });
     setSaving(false);
-    if (error) { setMessage(error.message); return; }
+    if (error) { setMessage(friendlyAuthError(error)); return; }
     setState('success');
   };
 

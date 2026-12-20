@@ -4,6 +4,7 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { supabase } from '../lib/supabase';
+import { friendlyAuthError } from '../lib/auth-errors';
 import { useAuthStyles, IconBadge } from '@/components/auth-ui';
 
 type ConfirmState = 'loading' | 'success' | 'error';
@@ -20,7 +21,7 @@ export default function ConfirmScreen() {
       // PKCE flow — code is exchanged for a session
       if (params.code) {
         const { error } = await supabase.auth.exchangeCodeForSession(params.code);
-        if (error) { setState('error'); setMessage(error.message); return; }
+        if (error) { setState('error'); setMessage(friendlyAuthError(error, 'The confirmation link may have expired. Try signing in or signing up again.')); return; }
         setState('success');
         return;
       }
@@ -31,7 +32,7 @@ export default function ConfirmScreen() {
           token_hash: params.token_hash,
           type: params.type as any,
         });
-        if (error) { setState('error'); setMessage(error.message); return; }
+        if (error) { setState('error'); setMessage(friendlyAuthError(error, 'The confirmation link may have expired. Try signing in or signing up again.')); return; }
         setState('success');
         return;
       }

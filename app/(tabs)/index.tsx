@@ -18,6 +18,7 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { useTheme, type ThemeColors } from '../context/theme';
 import { useAuth } from '../context/auth';
 import { requestNotificationPermission, rescheduleExpiryNotifications } from '../lib/notifications';
+import { splitBrand } from '../lib/brands';
 import * as Notifications from 'expo-notifications';
 import { readTextOnDevice, parseExpiryFromText } from '../lib/ocr';
 import { pushItems, pullItems, fromRow, itemKey, newItemId, markSynced, forgetSynced, resetPartnerTracking } from '../lib/sync';
@@ -2807,6 +2808,7 @@ export default function FridgeScreen() {
     const liveBadge   = getBadge(liveDays, item.category);
     const liveExpires = getExpiryText(liveDays);
     const { x, op }   = getRemoveAnim(item.id);
+    const { brand, product } = splitBrand(item.baseName);
     return (
     <Animated.View key={item.id} style={{ transform: [{ translateX: x }], opacity: op, marginBottom: styles.itemWrapMargin.height }}>
     <View style={[styles.itemCard, expanded === item.id && styles.itemCardExpanded]}>
@@ -2825,8 +2827,9 @@ export default function FridgeScreen() {
         activeOpacity={0.7}
       >
         <View style={styles.itemInfo}>
+          {brand ? <Text style={styles.itemBrand} numberOfLines={1}>{brand}</Text> : null}
           <Text style={[styles.itemName, liveBadge === 'black' && { color: '#6B6860' }]} numberOfLines={expanded === item.id ? undefined : 2}>
-            {item.baseName}
+            {product}
             {item.batch > 1 && <Text style={styles.batchInline}> · batch {item.batch}</Text>}
           </Text>
           <Text style={styles.itemQty}>{item.unit ? `${fmtQty(item.qtyNum)} ${item.unit}` : item.qty || fmtQty(item.qtyNum)}</Text>
@@ -3825,6 +3828,7 @@ function createStyles(c: ThemeColors, compact = false, isDark = false) { return 
   itemCardExpanded:      { borderColor: c.borderStrong },
   itemMain:              { flexDirection: 'row', alignItems: 'center', padding: compact ? 10 : 14, gap: compact ? 8 : 12 },
   itemInfo:              { flex: 1 },
+  itemBrand:             { fontSize: compact ? 8 : 10, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', color: c.textMuted, marginBottom: compact ? 1 : 2 },
   itemName:              { fontSize: compact ? 13 : 16, fontWeight: '600', color: c.text },
   batchInline:           { fontSize: compact ? 9 : 11, fontWeight: '400', color: c.textMuted },
   itemQty:               { fontSize: compact ? 9 : 11, color: c.textSub, marginTop: compact ? 1 : 3 },

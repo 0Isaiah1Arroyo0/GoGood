@@ -2696,13 +2696,16 @@ export default function FridgeScreen() {
               onPress={() => toggleSection(key)}
               activeOpacity={0.7}
             >
-              <MaterialCommunityIcons name={CATEGORY_GLYPHS[cat] ?? 'silverware-fork-knife'} size={14} color={colors.textMuted} style={styles.categoryIcon} />
-              <Text style={[styles.categoryHeaderText, { color: colors.textSub }]}>{cat}</Text>
               <View style={[styles.categoryHeaderLine, { backgroundColor: colors.border }]} />
-              <Text style={[styles.categoryHeaderCount, { color: colors.textMuted }]}>{group.length}</Text>
-              <Text style={[styles.categoryChevron, { color: colors.textMuted }]}>
-                {collapsed ? '›' : '⌄'}
-              </Text>
+              <View style={styles.categoryHeaderCenter}>
+                <MaterialCommunityIcons name={CATEGORY_GLYPHS[cat] ?? 'silverware-fork-knife'} size={14} color={colors.textMuted} />
+                <Text style={[styles.categoryHeaderText, { color: colors.textSub }]}>{cat}</Text>
+                <Text style={[styles.categoryHeaderCount, { color: colors.textMuted }]}>· {group.length}</Text>
+                <Text style={[styles.categoryChevron, { color: colors.textMuted }]}>
+                  {collapsed ? '›' : '⌄'}
+                </Text>
+              </View>
+              <View style={[styles.categoryHeaderLine, { backgroundColor: colors.border }]} />
             </TouchableOpacity>
             {!collapsed && group.map(item => renderItemCard(item))}
           </View>
@@ -2817,7 +2820,7 @@ export default function FridgeScreen() {
         activeOpacity={0.7}
       >
         <View style={styles.itemInfo}>
-          <Text style={[styles.itemName, liveBadge === 'black' && { color: '#6B6860' }]}>
+          <Text style={[styles.itemName, liveBadge === 'black' && { color: '#6B6860' }]} numberOfLines={expanded === item.id ? undefined : 2}>
             {item.baseName}
             {item.batch > 1 && <Text style={styles.batchInline}> · batch {item.batch}</Text>}
           </Text>
@@ -2827,7 +2830,6 @@ export default function FridgeScreen() {
           <View style={[styles.badge, { backgroundColor: iconBg[liveBadge] }]}>
             <Text style={[styles.badgeText, { color: badgeSoft[liveBadge].text }]}>{liveExpires}</Text>
           </View>
-          {expanded !== item.id && <Text style={styles.tapDetails}>tap for details</Text>}
         </View>
       </TouchableOpacity>
 
@@ -3805,10 +3807,10 @@ function createStyles(c: ThemeColors, compact = false, isDark = false) { return 
   // Category header (level 2 in All, level 1 in individual tabs)
   categoryHeader:        { flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 20, paddingBottom: 10 },
   categoryHeaderNested:  { paddingTop: 14, paddingBottom: 8 },
-  categoryIcon:          { marginRight: -4 },
+  categoryHeaderCenter:  { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
   categoryHeaderText:    { fontSize: 10, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1.2 },
   categoryHeaderLine:    { flex: 1, height: 0.5 },
-  categoryChevron:       { fontSize: 14, fontWeight: '700', width: 16, textAlign: 'center' },
+  categoryChevron:       { fontSize: 14, fontWeight: '700', width: 14, textAlign: 'center' },
   categoryHeaderCount:   { fontSize: 10, fontWeight: '600' },
 
   // Item cards
@@ -3823,7 +3825,6 @@ function createStyles(c: ThemeColors, compact = false, isDark = false) { return 
   itemRight:             { alignItems: 'flex-end', gap: compact ? 2 : 4, flexShrink: 0 },
   badge:                 { paddingHorizontal: compact ? 7 : 10, paddingVertical: compact ? 3 : 5, borderRadius: 999 },
   badgeText:             { fontSize: compact ? 10 : 12, fontWeight: '500' },
-  tapDetails:            { fontSize: compact ? 8 : 9, color: c.textMuted },
 
   // Item expanded
   itemDetail:            { paddingHorizontal: 14, paddingBottom: 14, borderTopWidth: 0.5, borderTopColor: c.border, gap: 10, paddingTop: 12 },

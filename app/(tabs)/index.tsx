@@ -818,7 +818,7 @@ const CATEGORY_ORDER = [
 // Line icon shown in each inventory category header
 const CATEGORY_GLYPHS: Record<string, keyof typeof MaterialCommunityIcons.glyphMap> = {
   'Meat': 'food-steak', 'Poultry': 'food-drumstick-outline', 'Fish & Seafood': 'fish',
-  'Dairy': 'cow', 'Eggs': 'egg-outline', 'Vegetables': 'carrot', 'Fruit': 'food-apple-outline',
+  'Dairy': 'cow', 'Eggs': 'egg-fried', 'Vegetables': 'carrot', 'Fruit': 'food-apple-outline',
   'Legumes & Beans': 'seed-outline', 'Nuts & Seeds': 'peanut-outline',
   'Bread & Grains': 'bread-slice-outline', 'Canned & Jarred': 'food-variant', 'Baking': 'muffin',
   'Condiments & Sauces': 'bottle-tonic-outline', 'Syrups & Sweeteners': 'beehive-outline',

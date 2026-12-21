@@ -2700,10 +2700,15 @@ export default function FridgeScreen() {
               <View style={styles.categoryHeaderCenter}>
                 <MaterialCommunityIcons name={CATEGORY_GLYPHS[cat] ?? 'silverware-fork-knife'} size={14} color={colors.textMuted} />
                 <Text style={[styles.categoryHeaderText, { color: colors.textSub }]}>{cat}</Text>
-                <Text style={[styles.categoryHeaderCount, { color: colors.textMuted }]}>· {group.length}</Text>
-                <Text style={[styles.categoryChevron, { color: colors.textMuted }]}>
-                  {collapsed ? '›' : '⌄'}
-                </Text>
+                <View style={[styles.categoryCountPill, { backgroundColor: colors.border }]}>
+                  <Text style={[styles.categoryHeaderCount, { color: colors.textSub }]}>{group.length}</Text>
+                </View>
+                <Ionicons
+                  name="chevron-down"
+                  size={12}
+                  color={colors.textMuted}
+                  style={collapsed ? styles.categoryChevronCollapsed : undefined}
+                />
               </View>
               <View style={[styles.categoryHeaderLine, { backgroundColor: colors.border }]} />
             </TouchableOpacity>
@@ -3810,8 +3815,9 @@ function createStyles(c: ThemeColors, compact = false, isDark = false) { return 
   categoryHeaderCenter:  { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
   categoryHeaderText:    { fontSize: 10, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1.2 },
   categoryHeaderLine:    { flex: 1, height: 0.5 },
-  categoryChevron:       { fontSize: 14, fontWeight: '700', width: 14, textAlign: 'center' },
-  categoryHeaderCount:   { fontSize: 10, fontWeight: '600' },
+  categoryChevronCollapsed: { transform: [{ rotate: '-90deg' }] },
+  categoryCountPill:     { minWidth: 18, height: 16, paddingHorizontal: 5, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  categoryHeaderCount:   { fontSize: 10, fontWeight: '700', fontVariant: ['tabular-nums'] },
 
   // Item cards
   itemWrapMargin:        { height: compact ? 4 : 8 },

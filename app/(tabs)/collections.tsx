@@ -329,10 +329,10 @@ function MoveSheet({ visible, onClose, collections, currentId, onMove, onCreateC
                 activeOpacity={0.7}
               >
                 <FoodIcon emoji={col.emoji} size={36} />
-                <Text style={{ flex: 1, fontSize: 15, fontWeight: isCurrent ? '700' : '500', color: isCurrent ? colors.teal : colors.text }}>
+                <Text style={{ flex: 1, fontSize: 15, fontWeight: isCurrent ? '700' : '500', color: isCurrent ? colors.accentText : colors.text }}>
                   {col.name}
                 </Text>
-                {isCurrent && <Text style={{ fontSize: 11, color: colors.teal }}>current</Text>}
+                {isCurrent && <Text style={{ fontSize: 11, color: colors.accentText }}>current</Text>}
               </TouchableOpacity>
             );
           })}
@@ -346,9 +346,9 @@ function MoveSheet({ visible, onClose, collections, currentId, onMove, onCreateC
             activeOpacity={0.7}
           >
             <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: colors.chipBg, borderWidth: 1, borderColor: colors.teal, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ fontSize: 18, color: colors.teal, lineHeight: 22 }}>+</Text>
+              <Text style={{ fontSize: 18, color: colors.accentText, lineHeight: 22 }}>+</Text>
             </View>
-            <Text style={{ fontSize: 15, fontWeight: '600', color: colors.teal }}>New collection</Text>
+            <Text style={{ fontSize: 15, fontWeight: '600', color: colors.accentText }}>New collection</Text>
           </TouchableOpacity>
         </Animated.View>
       </View>
@@ -482,7 +482,7 @@ function RecipeSheet({ recipe, visible, onClose, onDelete, onUpdate, onCookReque
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
               <Text style={{ fontSize: 11, color: colors.textMuted }}>Saved {timeAgo(recipe.savedAt)}</Text>
               {recipe.cookedCount ? (
-                <Text style={{ fontSize: 11, color: colors.teal, fontWeight: '600' }}>
+                <Text style={{ fontSize: 11, color: colors.accentText, fontWeight: '600' }}>
                   Cooked {recipe.cookedCount}×{recipe.lastCooked ? ` · last ${timeAgo(recipe.lastCooked)}` : ''}
                 </Text>
               ) : null}
@@ -535,7 +535,7 @@ function RecipeSheet({ recipe, visible, onClose, onDelete, onUpdate, onCookReque
                 activeOpacity={0.8}
               >
                 <Ionicons name={recipe.sharedWithHousehold ? 'home' : 'people-outline'} size={16} color={recipe.sharedWithHousehold ? colors.chipText : colors.textSub} />
-                <Text style={{ color: recipe.sharedWithHousehold ? colors.teal : colors.textSub, fontWeight: '600', fontSize: 13 }}>
+                <Text style={{ color: recipe.sharedWithHousehold ? colors.accentText : colors.textSub, fontWeight: '600', fontSize: 13 }}>
                   {recipe.sharedWithHousehold ? 'Shared with household' : 'Share with household'}
                 </Text>
               </TouchableOpacity>
@@ -572,7 +572,7 @@ function RecipeSheet({ recipe, visible, onClose, onDelete, onUpdate, onCookReque
                   setEditingNotes(true);
                   setTimeout(() => notesRef.current?.focus(), 80);
                 }}>
-                  <Text style={{ fontSize: 12, color: colors.teal, fontWeight: '600' }}>
+                  <Text style={{ fontSize: 12, color: colors.accentText, fontWeight: '600' }}>
                     {recipe.notes ? 'Edit' : '+ Add'}
                   </Text>
                 </TouchableOpacity>
@@ -1217,7 +1217,7 @@ export default function CollectionsScreen() {
                           ? `${collections.find(c => c.id === r.collectionId)?.name ?? 'Uncategorized'} · ${timeAgo(r.savedAt)}`
                           : timeAgo(r.savedAt)}
                       </Text>
-                      {r.cookedCount ? <Text style={{ fontSize: 11, color: colors.teal }}>cooked ×{r.cookedCount}</Text> : null}
+                      {r.cookedCount ? <Text style={{ fontSize: 11, color: colors.accentText }}>cooked ×{r.cookedCount}</Text> : null}
                       {r.rating ? <StarRating rating={r.rating} size={12} readonly /> : null}
                     </View>
                   </View>

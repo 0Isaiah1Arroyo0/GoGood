@@ -264,7 +264,7 @@ export default function PaywallModal() {
                       <Ionicons name={on ? 'checkmark-circle' : 'ellipse-outline'} size={20} color={on ? colors.btnPrimary : colors.textMuted} />
                     </View>
                     <Text style={styles.planPrice}>{pl.price}</Text>
-                    <Text style={[styles.planSub, pl.key === 'annual' && { color: colors.teal, fontWeight: '700' }]}>{pl.sub}</Text>
+                    <Text style={[styles.planSub, pl.key === 'annual' && { color: colors.accentText, fontWeight: '700' }]}>{pl.sub}</Text>
                   </TouchableOpacity>
                 );
               })}
@@ -287,7 +287,7 @@ export default function PaywallModal() {
                     {f.yearlyOnly
                       ? <View style={styles.tag}><Text style={styles.tagText}>Yearly</Text></View>
                       : f.free === false
-                        ? <Ionicons name="checkmark-circle" size={20} color={colors.teal} />
+                        ? <Ionicons name="checkmark-circle" size={20} color={colors.accentText} />
                         : <Text style={styles.freeNote}>Free: {f.free}</Text>}
                   </View>
                 );

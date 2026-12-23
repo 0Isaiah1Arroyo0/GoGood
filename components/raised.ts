@@ -35,7 +35,7 @@ export function raisedGreen(isDark: boolean, size: 'sm' | 'md' = 'md'): ViewStyl
     shadowRadius: isDark ? lift + 6 : lift + 9,
     elevation: lift,
     experimental_backgroundImage: isDark
-      ? 'linear-gradient(180deg, #5A8169 0%, #4A705A 100%)'
+      ? 'linear-gradient(180deg, #547A63 0%, #4A705A 100%)'
       : 'linear-gradient(180deg, #12865F 0%, #0E7250 100%)',
   };
 }

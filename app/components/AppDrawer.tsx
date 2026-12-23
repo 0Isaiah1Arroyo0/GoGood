@@ -590,7 +590,7 @@ export function useAppDrawer() {
 
               {/* Log out */}
               <TouchableOpacity style={[sharedStyles.logoutBtn, raised(isDark, 'md'), { backgroundColor: colors.surface }]} onPress={handleLogout} activeOpacity={0.8}>
-                <Text style={sharedStyles.logoutText}>Log out</Text>
+                <Text style={[sharedStyles.logoutText, { color: colors.dangerText }]}>Log out</Text>
               </TouchableOpacity>
               <TouchableOpacity style={sharedStyles.deleteBtn} onPress={handleDeleteAccount} disabled={deleting}>
                 <Text style={[sharedStyles.deleteText, { color: colors.textMuted }]}>
@@ -638,8 +638,8 @@ export function useAppDrawer() {
           <View style={{ flexDirection: 'row', gap: 8, marginBottom: 6 }}>
             {[
               { val: itemCount,      label: 'In storage', color: colors.text },
-              { val: stats.goneGood, label: 'Gone good',  color: '#23B385' },
-              { val: stats.goneBad,  label: 'Gone bad',   color: '#D0644F' },
+              { val: stats.goneGood, label: 'Gone good',  color: colors.accentText },
+              { val: stats.goneBad,  label: 'Gone bad',   color: colors.dangerText },
             ].map(s => (
               <View key={s.label} style={[sharedStyles.statCard, { backgroundColor: colors.surface }, raised(isDark)]}>
                 <Text style={{ fontSize: 20, fontWeight: '700', color: s.color }}>{s.val}</Text>
@@ -766,7 +766,7 @@ export function useAppDrawer() {
       <Sheet visible={showNotifications} onClose={() => setShowNotifications(false)} colors={colors}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
           <Text style={[sharedStyles.modalTitle, { color: colors.text }]}>Notifications</Text>
-          <TouchableOpacity onPress={() => setShowNotifications(false)}><Text style={{ fontSize: 18, color: '#aaa' }}>✕</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => setShowNotifications(false)}><Text style={{ fontSize: 18, color: colors.textMuted }}>✕</Text></TouchableOpacity>
         </View>
         {([
           { key: 'expiry', title: 'Expiry alerts',  sub: 'Get notified 3 days before items expire' },
@@ -789,7 +789,7 @@ export function useAppDrawer() {
       <Sheet visible={showHelp} onClose={() => setShowHelp(false)} colors={colors}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
           <Text style={[sharedStyles.modalTitle, { color: colors.text }]}>Help & Feedback</Text>
-          <TouchableOpacity onPress={() => setShowHelp(false)}><Text style={{ fontSize: 18, color: '#aaa' }}>✕</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => setShowHelp(false)}><Text style={{ fontSize: 18, color: colors.textMuted }}>✕</Text></TouchableOpacity>
         </View>
         <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <Text style={[sharedStyles.fieldLabel, { marginTop: 0, color: colors.textSub }]}>FAQ</Text>
@@ -809,7 +809,7 @@ export function useAppDrawer() {
             <Text style={sharedStyles.confirmBtnText}>Email us</Text>
           </TouchableOpacity>
           <TouchableOpacity style={sharedStyles.cancelBtn} onPress={() => setShowHelp(false)}>
-            <Text style={sharedStyles.cancelText}>close</Text>
+            <Text style={[sharedStyles.cancelText, { color: colors.textMuted }]}>close</Text>
           </TouchableOpacity>
           <View style={{ height: 20 }} />
         </ScrollView>
@@ -819,7 +819,7 @@ export function useAppDrawer() {
       <Sheet visible={showRate} onClose={() => setShowRate(false)} colors={colors}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
           <Text style={[sharedStyles.modalTitle, { color: colors.text }]}>Rate Go Good</Text>
-          <TouchableOpacity onPress={() => setShowRate(false)}><Text style={{ fontSize: 18, color: '#aaa' }}>✕</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => setShowRate(false)}><Text style={{ fontSize: 18, color: colors.textMuted }}>✕</Text></TouchableOpacity>
         </View>
         <Text style={{ fontSize: 13, color: colors.textSub, textAlign: 'center', marginBottom: 16 }}>Enjoying Go Good? Your rating helps us grow.</Text>
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 8, marginBottom: 20 }}>
@@ -841,7 +841,7 @@ export function useAppDrawer() {
           </>
         )}
         <TouchableOpacity style={sharedStyles.cancelBtn} onPress={() => setShowRate(false)}>
-          <Text style={sharedStyles.cancelText}>maybe later</Text>
+          <Text style={[sharedStyles.cancelText, { color: colors.textMuted }]}>maybe later</Text>
         </TouchableOpacity>
       </Sheet>
     </>
@@ -878,7 +878,7 @@ const sharedStyles = StyleSheet.create({
   rowIcon:      { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   proCard:      { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 20, marginTop: 14, padding: 16, borderRadius: 18 },
   proTitle:     { color: 'white', fontSize: 15, fontWeight: '700' },
-  proSub:       { color: 'rgba(255,255,255,0.8)', fontSize: 12, marginTop: 2 },
+  proSub:       { color: '#FFFFFF', fontSize: 12, marginTop: 2 },
   sheetTitle:   { fontSize: 20, fontWeight: '700', fontFamily: 'Fraunces_600SemiBold', marginBottom: 16 },
   cameraBadge:  { position: 'absolute', bottom: 0, right: 0, width: 30, height: 30, borderRadius: 15, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   link:         { fontSize: 14, fontWeight: '600' },
@@ -891,7 +891,7 @@ const sharedStyles = StyleSheet.create({
 
   // Logout + version
   logoutBtn:    { marginHorizontal: 20, marginTop: 28, paddingVertical: 14, borderRadius: 14, alignItems: 'center' },
-  logoutText:   { color: '#D9534F', fontWeight: '700', fontSize: 15 },
+  logoutText:   { fontWeight: '700', fontSize: 15 },
   deleteBtn:    { alignSelf: 'center', marginTop: 12, paddingVertical: 6, paddingHorizontal: 12 },
   deleteText:   { fontSize: 12, textDecorationLine: 'underline' },
   version:      { fontSize: 10, textAlign: 'center', marginTop: 16 },
@@ -905,5 +905,5 @@ const sharedStyles = StyleSheet.create({
   confirmBtn:   { backgroundColor: '#085041', borderRadius: 14, paddingVertical: 14, alignItems: 'center', ...raisedGreen(false) },
   confirmBtnText: { color: 'white', fontWeight: '700', fontSize: 15 },
   cancelBtn:    { alignItems: 'center', paddingVertical: 12 },
-  cancelText:   { fontSize: 13, color: '#aaa' },
+  cancelText:   { fontSize: 13 },
 });

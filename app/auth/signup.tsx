@@ -65,7 +65,7 @@ function StrengthBar({ password }: { password: string }) {
             }}
           />
         ))}
-        <Text style={{ fontSize: 11, color: s.color, fontWeight: '600', minWidth: 52, textAlign: 'right' }}>
+        <Text style={{ fontSize: 11, color: s.score <= 2 ? tc.dangerText : s.score === 3 ? tc.amberText : tc.accentText, fontWeight: '600', minWidth: 52, textAlign: 'right' }}>
           {password ? s.label : ''}
         </Text>
       </View>
@@ -80,8 +80,8 @@ function StrengthBar({ password }: { password: string }) {
         ].map(({ key, label }) => {
           const met = s.checks[key as keyof typeof s.checks];
           return (
-            <View key={key} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, opacity: met ? 1 : 0.7 }}>
-              <Text style={{ fontSize: 11, color: met ? tc.teal : tc.textMuted }}>{met ? '✓' : '○'}</Text>
+            <View key={key} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Text style={{ fontSize: 11, color: met ? tc.accentText : tc.textMuted }}>{met ? '✓' : '○'}</Text>
               <Text style={{ fontSize: 11, color: met ? tc.textSub : tc.textMuted }}>{label}</Text>
             </View>
           );

@@ -1064,7 +1064,7 @@ function BarcodeScanStrip({ visible, scanSuccess, scannedEmoji, scannedName }: {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '600', fontFamily: 'Fraunces_400Regular' }}>looking up product</Text>
-            <Text style={{ color: 'rgba(255,255,255,0.5)', fontSize: 12, marginTop: 2 }}>Searching Open Food Facts…</Text>
+            <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 12, marginTop: 2 }}>Searching Open Food Facts…</Text>
           </View>
         </View>
       ) : scanSuccess === true ? (
@@ -1077,10 +1077,10 @@ function BarcodeScanStrip({ visible, scanSuccess, scannedEmoji, scannedName }: {
         </View>
       ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          <Text style={{ fontSize: 20, color: '#E8756A' }}>✕</Text>
+          <Text style={{ fontSize: 20, color: '#F6B8AC' }}>✕</Text>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: '#E8756A', fontSize: 14, fontWeight: '600' }}>not in database</Text>
-            <Text style={{ color: 'rgba(255,255,255,0.5)', fontSize: 12, marginTop: 1 }}>try adding nutrition manually</Text>
+            <Text style={{ color: '#F6B8AC', fontSize: 14, fontWeight: '600' }}>not in database</Text>
+            <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 12, marginTop: 1 }}>try adding nutrition manually</Text>
           </View>
         </View>
       )}
@@ -2624,7 +2624,7 @@ export default function FridgeScreen() {
           }}
         >
           <Text style={[styles.sfSectionTitle, { color: colors.text }]}>{title}</Text>
-          <Text style={[styles.sfSectionSummary, { color: colors.teal }]} numberOfLines={1}>{summary}</Text>
+          <Text style={[styles.sfSectionSummary, { color: colors.accentText }]} numberOfLines={1}>{summary}</Text>
           <Text style={{ fontSize: 14, color: colors.textMuted, marginLeft: 6 }}>{open ? '⌄' : '›'}</Text>
         </TouchableOpacity>
         {open && <View style={{ paddingBottom: 12 }}>{body}</View>}
@@ -2660,7 +2660,7 @@ export default function FridgeScreen() {
             {o.label}
           </Text>
           {o.sub ? (
-            <Text style={{ fontSize: 10, marginTop: 1, color: o.selected ? (o.selectedText ?? 'rgba(255,255,255,0.75)') : colors.textMuted }}>{o.sub}</Text>
+            <Text style={{ fontSize: 10, marginTop: 1, color: o.selected ? (o.selectedText ?? 'white') : colors.textMuted }}>{o.sub}</Text>
           ) : null}
         </TouchableOpacity>
       ))}
@@ -2691,7 +2691,7 @@ export default function FridgeScreen() {
         activeOpacity={0.7}
       >
         <View style={styles.itemInfo}>
-          <Text style={[styles.itemName, liveBadge === 'black' && { color: '#6B6860' }]}>
+          <Text style={[styles.itemName, liveBadge === 'black' && { color: colors.textSub }]}>
             {item.baseName}
             {item.batch > 1 && <Text style={styles.batchInline}> · batch {item.batch}</Text>}
           </Text>
@@ -2794,7 +2794,7 @@ export default function FridgeScreen() {
             />
             {searchQuery.length > 0 && (
               <TouchableOpacity onPress={() => setSearchQuery('')}>
-                <Text style={{ color: '#bbb', fontSize: 14, paddingHorizontal: 4 }}>✕</Text>
+                <Text style={{ color: colors.textMuted, fontSize: 14, paddingHorizontal: 4 }}>✕</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -3169,7 +3169,7 @@ export default function FridgeScreen() {
                   onPress={() => { animateSections(); btn.onPress(); setShowSortFilter(false); }}
                   activeOpacity={0.75}
                 >
-                  <Text style={[styles.sfChipText, { color: colors.teal }]}>{btn.label}</Text>
+                  <Text style={[styles.sfChipText, { color: colors.accentText }]}>{btn.label}</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -3282,7 +3282,7 @@ export default function FridgeScreen() {
               <Text style={{ color: 'rgba(255,255,255,0.75)', marginTop: 18, fontSize: 13, fontWeight: '500' }}>
                 Point at a barcode or QR code
               </Text>
-              <Text style={{ color: 'rgba(255,255,255,0.4)', marginTop: 5, fontSize: 11 }}>
+              <Text style={{ color: 'rgba(255,255,255,0.75)', marginTop: 5, fontSize: 11 }}>
                 UPC · EAN · Code128 supported
               </Text>
             </View>
@@ -3297,7 +3297,7 @@ export default function FridgeScreen() {
 
             {/* Brand */}
             <View style={{ position: 'absolute', bottom: 48, left: 0, right: 0, alignItems: 'center' }}>
-              <Text style={{ color: 'rgba(255,255,255,0.3)', fontSize: 11 }}>powered by Open Food Facts</Text>
+              <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 11 }}>powered by Open Food Facts</Text>
             </View>
           </View>
         )}
@@ -3399,12 +3399,12 @@ export default function FridgeScreen() {
               onPress={() => { setShowExpiringDetail(false); showPaywall(); }}
               style={{ backgroundColor: colors.btnPrimary, borderRadius: 12, padding: 12, marginBottom: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}
             >
-              <Ionicons name="sparkles" size={20} color="#5DCAA5" />
+              <Ionicons name="sparkles" size={20} color="white" />
               <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 13, fontWeight: '700', color: '#5DCAA5' }}>Turn expiring food into recipes</Text>
-                <Text style={{ fontSize: 11, color: 'rgba(255,255,255,0.65)', marginTop: 2 }}>Good Bot creates meals from what you have — upgrade to Go Good+</Text>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: 'white' }}>Turn expiring food into recipes</Text>
+                <Text style={{ fontSize: 11, color: 'white', marginTop: 2 }}>Good Bot creates meals from what you have — upgrade to Go Good+</Text>
               </View>
-              <Text style={{ fontSize: 16, color: '#5DCAA5' }}>›</Text>
+              <Text style={{ fontSize: 16, color: 'white' }}>›</Text>
             </TouchableOpacity>
           )}
           <View style={{ flexShrink: 1 }}>
@@ -3484,7 +3484,7 @@ function createStyles(c: ThemeColors, compact = false, isDark = false) { return 
   blastWrap:             { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 99 },
   blastEmoji:            { position: 'absolute', fontSize: 14 },
   toast:                 { position: 'absolute', bottom: 110, alignSelf: 'center', backgroundColor: c.btnPrimary, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, zIndex: 100 },
-  toastBad:              { backgroundColor: '#E24B4A' },
+  toastBad:              { backgroundColor: '#C93A39' },
   toastText:             { color: 'white', fontSize: 11, fontWeight: '500' },
 
   // Header
@@ -3583,8 +3583,8 @@ function createStyles(c: ThemeColors, compact = false, isDark = false) { return 
   goodBotLeft:           { flexDirection: 'row', alignItems: 'center', gap: 10 },
   goodBotAvatarWrap:     { width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center' },
   goodBotText:           { color: 'white', fontSize: 12, fontWeight: '700' },
-  goodBotSub:            { color: 'rgba(255,255,255,0.6)', fontSize: 10, marginTop: 1 },
-  goodBotArrow:          { color: '#5DCAA5', fontSize: 16 },
+  goodBotSub:            { color: 'white', fontSize: 10, marginTop: 1 },
+  goodBotArrow:          { color: 'white', fontSize: 16 },
 
   // Drawer
   drawerOverlay:         { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.45)', zIndex: 50 },
@@ -3611,9 +3611,9 @@ function createStyles(c: ThemeColors, compact = false, isDark = false) { return 
   fieldLabel:            { fontSize: 10, fontWeight: '600', color: c.textSub, textTransform: 'uppercase', letterSpacing: 1, marginTop: 10, marginBottom: 4 },
   input:                 { backgroundColor: c.inputBg, borderWidth: 1, borderColor: c.inputBorder, borderRadius: 10, padding: 11, fontSize: 14, color: c.inputText },
   inputError:            { borderColor: '#E0574A' },
-  fieldError:            { fontSize: 11, color: '#E0574A', marginTop: 4, lineHeight: 15 },
+  fieldError:            { fontSize: 11, color: c.dangerText, marginTop: 4, lineHeight: 15 },
   inputNudge:            { borderColor: '#D69A2D' },
-  fieldNudge:            { fontSize: 11, color: '#B7801F', marginTop: 4, lineHeight: 15 },
+  fieldNudge:            { fontSize: 11, color: c.amberText, marginTop: 4, lineHeight: 15 },
   sfGroupRow:            { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
   sfRowLabel:            { width: 78, fontSize: 12, fontWeight: '600' },
   sfChip:                { flex: 1, minHeight: 40, paddingVertical: 8, paddingHorizontal: 6, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center', ...raised(isDark) },

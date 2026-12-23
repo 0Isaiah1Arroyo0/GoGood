@@ -1,4 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { usdaKcal } from '../_shared/usda.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -27,7 +28,7 @@ serve(async (req) => {
       protein:     Math.round(get('protein') * 10) / 10,
       carbs:       Math.round(get('carbohydrate') * 10) / 10,
       fat:         Math.round(get('total lipid') * 10) / 10,
-      cal:         Math.round(get('energy')),
+      cal:         usdaKcal(food.foodNutrients),
       servingSize: food.servingSize ? `${food.servingSize}${food.servingSizeUnit ?? 'g'}` : '100g',
     }), { headers: { ...cors, 'Content-Type': 'application/json' } })
   } catch (err) {

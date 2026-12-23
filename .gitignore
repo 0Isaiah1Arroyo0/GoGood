@@ -51,3 +51,4 @@ supabase/.temp/
 
 # Resend API key (read locally, never commit)
 .resend-key
+.usda-key

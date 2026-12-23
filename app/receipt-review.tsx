@@ -309,14 +309,14 @@ export default function ReceiptReviewScreen() {
           </View>
           <Text style={{ color: 'white', marginTop: 20, fontSize: 14, fontWeight: '600', textAlign: 'center', paddingHorizontal: 32 }}>
             Scan barcode on{'\n'}
-            <Text style={{ color: '#1D9E75' }}>{draftName}</Text>
+            <Text style={{ color: '#5DCAA5' }}>{draftName}</Text>
           </Text>
-          <Text style={{ color: 'rgba(255,255,255,0.5)', marginTop: 6, fontSize: 11 }}>
+          <Text style={{ color: 'rgba(255,255,255,0.75)', marginTop: 6, fontSize: 11 }}>
             UPC · EAN · Code128 supported
           </Text>
           {barcodeLoading && (
             <View style={{ marginTop: 20, alignItems: 'center', gap: 8 }}>
-              <ActivityIndicator color="#1D9E75" size="large" />
+              <ActivityIndicator color="#5DCAA5" size="large" />
               <Text style={{ color: 'white', fontSize: 13 }}>Looking up product…</Text>
             </View>
           )}
@@ -328,7 +328,7 @@ export default function ReceiptReviewScreen() {
           <Text style={{ color: 'white', fontSize: 13, fontWeight: '600' }}>Close</Text>
         </TouchableOpacity>
         <View style={{ alignItems: 'center', paddingBottom: insets.bottom + 20 }}>
-          <Text style={{ color: 'rgba(255,255,255,0.35)', fontSize: 11 }}>powered by Open Food Facts</Text>
+          <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 11 }}>powered by Open Food Facts</Text>
         </View>
       </View>
     );
@@ -387,7 +387,7 @@ export default function ReceiptReviewScreen() {
                   <Text style={{ color: '#C98A1B' }}> · {checks.size} worth a double-check</Text>
                 )}
                 {labelDateCount > 0 && (
-                  <Text style={{ color: '#1D9E75' }}> · {labelDateCount} date{labelDateCount === 1 ? '' : 's'} read from labels</Text>
+                  <Text style={{ color: colors.accentText }}> · {labelDateCount} date{labelDateCount === 1 ? '' : 's'} read from labels</Text>
                 )}
               </Text>
               <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 4 }}>
@@ -546,7 +546,7 @@ function DraftCard({ draft, colors, isDark, onUpdate, onRemove, onScanBarcode, e
               </View>
             ) : (
               <View style={[styles.badge, { backgroundColor: 'rgba(232,117,106,0.12)' }]}>
-                <Text style={[styles.badgeText, { color: '#E8756A' }]}>set date</Text>
+                <Text style={[styles.badgeText, { color: colors.dangerText }]}>set date</Text>
               </View>
             );
           })()}
@@ -654,10 +654,10 @@ function DraftCard({ draft, colors, isDark, onUpdate, onRemove, onScanBarcode, e
         <Text style={{ fontSize: 10, fontWeight: '700', color: colors.textSub, letterSpacing: 0.5 }}>GOOD UNTIL</Text>
         {fromLabel && draft.expiryDate ? (
           <View style={{ backgroundColor: 'rgba(29,158,117,0.12)', borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1 }}>
-            <Text style={{ fontSize: 8, color: '#1D9E75', fontWeight: '700' }}>FROM LABEL</Text>
+            <Text style={{ fontSize: 8, color: colors.accentText, fontWeight: '700' }}>FROM LABEL</Text>
           </View>
         ) : null}
-        <Text style={{ flex: 1, textAlign: 'right', fontSize: 13, fontWeight: '600', color: draft.expiryDate ? colors.text : '#E8756A' }}>
+        <Text style={{ flex: 1, textAlign: 'right', fontSize: 13, fontWeight: '600', color: draft.expiryDate ? colors.text : colors.dangerText }}>
           {draft.expiryDate ? `${friendlyDate(draft.expiryDate)} · ${relativeDays(draft.expiryDate)}` : 'Check the package'}
         </Text>
       </View>
@@ -680,10 +680,10 @@ function DraftCard({ draft, colors, isDark, onUpdate, onRemove, onScanBarcode, e
         </View>
         <View style={{ flexDirection: 'row', gap: 6 }}>
           {([
-            { key: 'protein' as const, label: 'Protein', unit: 'g', color: colors.teal, text: proteinText, setText: setProteinText },
-            { key: 'carbs'   as const, label: 'Carbs',   unit: 'g', color: colors.teal, text: carbsText,   setText: setCarbsText },
-            { key: 'fat'     as const, label: 'Fat',     unit: 'g', color: colors.teal, text: fatText,     setText: setFatText },
-            { key: 'cal'     as const, label: 'Cal',     unit: '',  color: colors.teal, text: calText, setText: setCalText },
+            { key: 'protein' as const, label: 'Protein', unit: 'g', color: colors.accentText, text: proteinText, setText: setProteinText },
+            { key: 'carbs'   as const, label: 'Carbs',   unit: 'g', color: colors.accentText, text: carbsText,   setText: setCarbsText },
+            { key: 'fat'     as const, label: 'Fat',     unit: 'g', color: colors.accentText, text: fatText,     setText: setFatText },
+            { key: 'cal'     as const, label: 'Cal',     unit: '',  color: colors.accentText, text: calText, setText: setCalText },
           ] as const).map(({ key, label, unit, color, text, setText }) => (
             <View key={key} style={{ flex: 1 }}>
               <Text style={{ fontSize: 9, fontWeight: '700', color, letterSpacing: 0.3, marginBottom: 3 }}>{label}{unit ? ` (${unit})` : ''}</Text>

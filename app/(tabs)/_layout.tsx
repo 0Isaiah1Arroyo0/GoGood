@@ -97,8 +97,8 @@ function FloatingDock({ state, navigation }: BottomTabBarProps) {
 
   const dockBg     = isDark ? 'rgba(18,18,18,0.97)'   : 'rgba(255,255,255,0.97)';
   const dockBorder = isDark ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.07)';
-  const activeText = colors.teal;
-  const mutedText  = isDark ? 'rgba(232,228,220,0.38)' : 'rgba(0,0,0,0.32)';
+  const activeText = colors.accentText;
+  const mutedText  = colors.textMuted;
   const shadowColor = isDark ? '#000' : '#085041';
 
   const dockBottom = tabBarBottomOffset(insets.bottom);
@@ -227,7 +227,7 @@ export default function TabLayout() {
       screenOptions={{
         headerShown: false,
         sceneStyle: { backgroundColor: colors.bg },
-        tabBarActiveTintColor:   colors.teal,
+        tabBarActiveTintColor:   colors.accentText,
         tabBarInactiveTintColor: colors.textMuted,
       }}
     >

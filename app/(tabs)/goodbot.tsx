@@ -1082,7 +1082,7 @@ function createStyles(c: ThemeColors, isDark = false) { return StyleSheet.create
   header:             { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8, backgroundColor: c.bg },
   headerTitle:        { fontSize: 28, fontWeight: '700', color: c.brand, fontFamily: 'Fraunces_600SemiBold' },
   headerTitleGreen:   { color: c.teal, fontFamily: 'Fraunces_600SemiBold' },
-  headerSub:          { fontSize: 12, color: c.teal, marginTop: 2 },
+  headerSub:          { fontSize: 12, color: c.accentText, marginTop: 2 },
   // Alert
 
   // Chat
@@ -1155,7 +1155,7 @@ function createStyles(c: ThemeColors, isDark = false) { return StyleSheet.create
   actionBtnText:      { fontSize: 14, fontWeight: '700' },
   saveBtn:            { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', backgroundColor: c.chipBg, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, borderWidth: 1, borderColor: c.teal },
   saveBtnText:        { fontSize: 13, fontWeight: '700', color: c.chipText },
-  savedBadge:         { fontSize: 12, color: c.teal, fontWeight: '600', paddingHorizontal: 4, paddingTop: 2 },
+  savedBadge:         { fontSize: 12, color: c.accentText, fontWeight: '600', paddingHorizontal: 4, paddingTop: 2 },
   colOption:          { flexDirection: 'row', alignItems: 'center', backgroundColor: c.surface, borderRadius: 12, padding: 14, borderWidth: 0.5, borderColor: c.border },
   colOptionText:      { fontSize: 14, fontWeight: '600', color: c.text, flex: 1 },
 }); }

@@ -18,7 +18,9 @@ import { raised, raisedGreen } from '@/components/raised';
 // Report colors, matched to the app's greens and its soft expiry badges
 const GOOD     = '#23B385';
 const BAD      = '#D0644F';
-const AMBER    = '#D69A2D';
+// Lighter versions for text on the dark green share card
+const SHARE_GOOD = '#9BE3C8';
+const SHARE_BAD  = '#F6B8AC';
 const BAD_BG   = 'rgba(208,100,79,0.14)';
 const AMBER_BG = 'rgba(214,154,45,0.16)';
 import { useAppDrawer } from '../components/AppDrawer';
@@ -102,13 +104,13 @@ function getEnvFactors(name: string): { co2: number; water: number; lbs: number 
   return { co2: 0.4, water: 180, lbs: 0.35 };
 }
 
-function gradeFromScore(score: number): { grade: string; label: string; color: string } {
-  if (score >= 92) return { grade: 'A+', label: 'Food Champion',    color: GOOD };
-  if (score >= 85) return { grade: 'A',  label: 'Excellent',        color: GOOD };
-  if (score >= 75) return { grade: 'B',  label: 'Great work',       color: GOOD };
-  if (score >= 60) return { grade: 'C',  label: 'Making progress',  color: AMBER };
-  if (score >= 45) return { grade: 'D',  label: 'Needs attention',  color: AMBER };
-  return              { grade: 'F',  label: 'High waste',       color: BAD };
+function gradeFromScore(score: number, c: ThemeColors): { grade: string; label: string; color: string } {
+  if (score >= 92) return { grade: 'A+', label: 'Food Champion',    color: c.accentText };
+  if (score >= 85) return { grade: 'A',  label: 'Excellent',        color: c.accentText };
+  if (score >= 75) return { grade: 'B',  label: 'Great work',       color: c.accentText };
+  if (score >= 60) return { grade: 'C',  label: 'Making progress',  color: c.amberText };
+  if (score >= 45) return { grade: 'D',  label: 'Needs attention',  color: c.amberText };
+  return              { grade: 'F',  label: 'High waste',       color: c.dangerText };
 }
 
 function getGradeSummary(
@@ -316,7 +318,7 @@ function ActivityChart({ goodData, badData, labels, todayIdx, colors }: {
           </View>
           <View style={{ flexDirection: 'row', justifyContent: 'space-around', marginTop: 6 }}>
             {labels.map((label, i) => (
-              <Text key={i} style={{ fontSize: 9, color: i === todayIdx ? colors.teal : colors.textMuted, fontWeight: i === todayIdx ? '700' : '400', textAlign: 'center', minWidth: 20 }}>
+              <Text key={i} style={{ fontSize: 9, color: i === todayIdx ? colors.accentText : colors.textMuted, fontWeight: i === todayIdx ? '700' : '400', textAlign: 'center', minWidth: 20 }}>
                 {label}
               </Text>
             ))}
@@ -834,7 +836,7 @@ export default function FoodReportScreen() {
   const efficiencyScore = totalTracked === 0 ? 0 : Math.round(
     rescueRatePct * 0.40 + streakPct * 0.15 + momentumPct * 0.20 + goalPct * 0.25
   );
-  const grade = gradeFromScore(efficiencyScore);
+  const grade = gradeFromScore(efficiencyScore, colors);
 
   // At-risk inventory (non-frozen, expiring ≤3 days)
   const atRiskItems = items.filter(i => i.days <= 3 && i.category !== 'freezer').sort((a, b) => a.days - b.days).slice(0, 5);
@@ -1030,7 +1032,7 @@ export default function FoodReportScreen() {
                     <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderTopWidth: i === 0 ? 0 : StyleSheet.hairlineWidth, borderTopColor: colors.border, gap: 10 }}>
                       <Text style={{ flex: 1, fontSize: 14, fontWeight: '500', color: colors.text }} numberOfLines={1}>{item.baseName}</Text>
                       <View style={[styles.pill, { backgroundColor: item.days <= 1 ? BAD_BG : AMBER_BG }]}>
-                        <Text style={[styles.pillText, { color: item.days <= 1 ? BAD : AMBER }]}>
+                        <Text style={[styles.pillText, { color: item.days <= 1 ? colors.dangerText : colors.amberText }]}>
                           {item.days <= 0 ? 'today' : item.days === 1 ? 'tomorrow' : `${item.days} days`}
                         </Text>
                       </View>
@@ -1093,7 +1095,7 @@ export default function FoodReportScreen() {
                           selectTextOnFocus
                         />
                         <TouchableOpacity onPress={saveGoal}>
-                          <Text style={{ color: colors.teal, fontSize: 13, fontWeight: '700' }}>Save</Text>
+                          <Text style={{ color: colors.accentText, fontSize: 13, fontWeight: '700' }}>Save</Text>
                         </TouchableOpacity>
                       </View>
                     ) : (
@@ -1433,13 +1435,13 @@ export default function FoodReportScreen() {
                     </View>
                     <View style={styles.previewStatPillBad}>
                       <View>
-                        <Text style={[styles.previewStatPillVal, { color: BAD }]}>${goneBadDollars}</Text>
+                        <Text style={[styles.previewStatPillVal, { color: SHARE_BAD }]}>${goneBadDollars}</Text>
                         <Text style={styles.previewStatPillLabel}>gone bad</Text>
                       </View>
                     </View>
                   </View>
                   <View style={[styles.previewNetBadge, { backgroundColor: netScore >= 0 ? 'rgba(93,202,165,0.18)' : 'rgba(232,117,106,0.18)' }]}>
-                    <Text style={[styles.previewNetBadgeText, { color: netScore >= 0 ? GOOD : BAD }]}>
+                    <Text style={[styles.previewNetBadgeText, { color: netScore >= 0 ? SHARE_GOOD : SHARE_BAD }]}>
                       {netScore >= 0 ? '+' : '-'}${Math.abs(netScore)} net score
                     </Text>
                   </View>
@@ -1449,7 +1451,7 @@ export default function FoodReportScreen() {
               <Text style={[styles.shareTitle, { color: colors.text }]}>Share your food report</Text>
 
               <View style={[styles.captionBox, { backgroundColor: colors.surfaceAlt, borderColor: colors.border }]}>
-                <Text style={[styles.captionLabel, { color: colors.teal }]}>CAPTION</Text>
+                <Text style={[styles.captionLabel, { color: colors.accentText }]}>CAPTION</Text>
                 <Text style={[styles.captionText, { color: colors.textSub }]}>{shareCaption}</Text>
               </View>
 
@@ -1504,7 +1506,7 @@ export default function FoodReportScreen() {
         </Text>
         {thisMonthBad.length === 0 ? (
           <View style={{ alignItems: 'center', paddingVertical: 24, gap: 8 }}>
-            <Text style={{ fontSize: 15, fontWeight: '600', color: colors.teal }}>Nothing wasted!</Text>
+            <Text style={{ fontSize: 15, fontWeight: '600', color: colors.accentText }}>Nothing wasted!</Text>
             <Text style={{ fontSize: 12, color: colors.textMuted, textAlign: 'center' }}>Keep up the great work this month.</Text>
           </View>
         ) : (
@@ -1520,7 +1522,7 @@ export default function FoodReportScreen() {
                     {timeAgo(entry.date)}{entry.category ? ` · ${entry.category}` : ''}
                   </Text>
                 </View>
-                <Text style={{ fontSize: 13, fontWeight: '600', color: BAD }}>~${estimatePrice(entry.name)}</Text>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.dangerText }}>~${estimatePrice(entry.name)}</Text>
               </View>
             ))}
           </ScrollView>
@@ -1528,7 +1530,7 @@ export default function FoodReportScreen() {
         {thisMonthBad.length > 0 && (
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 14, marginTop: 4, borderTopWidth: 0.5, borderTopColor: colors.border }}>
             <Text style={{ fontSize: 13, fontWeight: '600', color: colors.textSub }}>Total wasted this month</Text>
-            <Text style={{ fontSize: 18, fontWeight: '700', color: BAD }}>${thisMonthWastedDollars}</Text>
+            <Text style={{ fontSize: 18, fontWeight: '700', color: colors.dangerText }}>${thisMonthWastedDollars}</Text>
           </View>
         )}
         <TouchableOpacity style={{ alignItems: 'center', paddingVertical: 12, marginTop: 4 }} onPress={() => setWasteSheetVisible(false)}>
@@ -1627,11 +1629,11 @@ export default function FoodReportScreen() {
 
             {gs && gs.strengths.length > 0 && (
               <View style={{ marginBottom: 16 }}>
-                <Text style={{ fontSize: 11, fontWeight: '700', color: colors.teal, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>What's working</Text>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: colors.accentText, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>What's working</Text>
                 <View style={{ gap: 8 }}>
                   {gs.strengths.map((s, i) => (
                     <View key={i} style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start', backgroundColor: 'rgba(93,202,165,0.08)', borderRadius: 10, padding: 10 }}>
-                      <Text style={{ fontSize: 13, color: colors.teal, fontWeight: '700', lineHeight: 19 }}>✓</Text>
+                      <Text style={{ fontSize: 13, color: colors.accentText, fontWeight: '700', lineHeight: 19 }}>✓</Text>
                       <Text style={{ fontSize: 13, color: colors.text, lineHeight: 19, flex: 1 }}>{s}</Text>
                     </View>
                   ))}
@@ -1641,11 +1643,11 @@ export default function FoodReportScreen() {
 
             {gs && gs.improvements.length > 0 && (
               <View style={{ marginBottom: 8 }}>
-                <Text style={{ fontSize: 11, fontWeight: '700', color: AMBER, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>How to improve</Text>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: colors.amberText, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>How to improve</Text>
                 <View style={{ gap: 8 }}>
                   {gs.improvements.map((tip, i) => (
                     <View key={i} style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start', backgroundColor: colors.surfaceAlt, borderRadius: 10, padding: 10 }}>
-                      <Text style={{ fontSize: 13, color: AMBER, fontWeight: '700', lineHeight: 19 }}>{i + 1}.</Text>
+                      <Text style={{ fontSize: 13, color: colors.amberText, fontWeight: '700', lineHeight: 19 }}>{i + 1}.</Text>
                       <Text style={{ fontSize: 13, color: colors.text, lineHeight: 19, flex: 1 }}>{tip}</Text>
                     </View>
                   ))}
@@ -1655,7 +1657,7 @@ export default function FoodReportScreen() {
 
             {gs && gs.improvements.length === 0 && (
               <View style={{ backgroundColor: 'rgba(93,202,165,0.08)', borderRadius: 10, padding: 12, alignItems: 'center' }}>
-                <Text style={{ fontSize: 13, color: colors.teal, fontWeight: '600', textAlign: 'center' }}>You're doing everything right — keep it up!</Text>
+                <Text style={{ fontSize: 13, color: colors.accentText, fontWeight: '600', textAlign: 'center' }}>You're doing everything right — keep it up!</Text>
               </View>
             )}
 
@@ -1755,14 +1757,14 @@ function createStyles(c: ThemeColors, isDark = false) { return StyleSheet.create
   heroCircle1:   { position: 'absolute', width: 220, height: 220, borderRadius: 110, backgroundColor: 'rgba(255,255,255,0.05)', top: -60, right: -60 },
   heroCircle2:   { position: 'absolute', width: 160, height: 160, borderRadius: 80,  backgroundColor: 'rgba(93,202,165,0.08)', bottom: -40, left: -40 },
   heroCircle3:   { position: 'absolute', width: 110, height: 110, borderRadius: 55,  backgroundColor: 'rgba(255,255,255,0.04)', top: 80, right: -20 },
-  heroPeriodTag: { fontSize: 11, fontWeight: '600', color: 'rgba(255,255,255,0.7)', letterSpacing: 1, textTransform: 'uppercase', marginBottom: 14 },
+  heroPeriodTag: { fontSize: 11, fontWeight: '600', color: 'white', letterSpacing: 1, textTransform: 'uppercase', marginBottom: 14 },
   heroSplit: { flexDirection: 'row', marginBottom: 18 },
   heroDivider: { width: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.25)', marginHorizontal: 18, alignSelf: 'stretch' },
-  heroTag:       { fontSize: 12, fontWeight: '600', color: 'rgba(255,255,255,0.75)', marginBottom: 4 },
+  heroTag:       { fontSize: 12, fontWeight: '600', color: 'white', marginBottom: 4 },
   heroVal:       { fontSize: 34, fontWeight: '700', color: 'white', lineHeight: 40 },
   heroBarTrack:  { height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.18)', overflow: 'hidden' },
   heroBarFill:   { height: '100%', borderRadius: 3, backgroundColor: 'white' },
-  heroBarLabel:  { fontSize: 12, color: 'rgba(255,255,255,0.8)', marginTop: 8 },
+  heroBarLabel:  { fontSize: 12, color: 'white', marginTop: 8 },
   pill:          { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
   pillText:      { fontSize: 12, fontWeight: '600' },
   insightsToggle:{ borderRadius: 14, paddingVertical: 14, paddingHorizontal: 16, alignItems: 'center', gap: 2 },
@@ -1771,7 +1773,7 @@ function createStyles(c: ThemeColors, isDark = false) { return StyleSheet.create
   heroBadTag:    { fontSize: 9, color: BAD, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 6 },
   heroGoodVal:   { fontSize: 42, fontWeight: '700', color: 'white', lineHeight: 48 },
   heroBadVal:    { fontSize: 42, fontWeight: '700', color: BAD, lineHeight: 48 },
-  heroSub: { fontSize: 12, color: 'rgba(255,255,255,0.7)', marginTop: 2 },
+  heroSub: { fontSize: 12, color: 'white', marginTop: 2 },
   netRow:        { backgroundColor: 'rgba(255,255,255,0.07)', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 10, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
   netLabel:      { fontSize: 12, color: 'rgba(255,255,255,0.5)' },
   netVal:        { fontSize: 16, fontWeight: '700' },
@@ -1823,7 +1825,7 @@ function createStyles(c: ThemeColors, isDark = false) { return StyleSheet.create
 
   shareCta: { backgroundColor: c.btnPrimary, borderRadius: 16, padding: 18, flexDirection: 'row', alignItems: 'center', gap: 14, ...raisedGreen(isDark) },
   shareCtaTitle: { fontSize: 15, fontWeight: '700', color: 'white' },
-  shareCtaSub: { fontSize: 12, color: 'rgba(255,255,255,0.7)', marginTop: 2 },
+  shareCtaSub: { fontSize: 12, color: 'white', marginTop: 2 },
 
   shareSheet:          { borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingTop: 14, maxHeight: '88%' },
   sharePreview:        { backgroundColor: '#085041', borderRadius: 24, aspectRatio: 4/5, width: '100%', overflow: 'hidden', padding: 22, justifyContent: 'space-between' }, // always dark forest green for branding
@@ -1833,16 +1835,16 @@ function createStyles(c: ThemeColors, isDark = false) { return StyleSheet.create
   previewBlob4:        { position: 'absolute', width: 80,  height: 80,  borderRadius: 40,  backgroundColor: 'rgba(93,202,165,0.1)',  top: 60,  left: 20 },
   previewBrandTop:     { fontSize: 20, fontWeight: '700', color: 'white', fontFamily: 'Fraunces_600SemiBold' },
   previewPeriodPill:   { backgroundColor: 'rgba(93,202,165,0.2)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1, borderColor: 'rgba(93,202,165,0.35)' },
-  previewPeriodPillText: { fontSize: 9, fontWeight: '700', color: GOOD, letterSpacing: 1.2 },
+  previewPeriodPillText: { fontSize: 9, fontWeight: '700', color: SHARE_GOOD, letterSpacing: 1.2 },
   previewHeroEmoji:    { fontSize: 48 },
-  previewHeroLabel:    { fontSize: 12, color: 'rgba(255,255,255,0.5)', textTransform: 'uppercase', letterSpacing: 1.5, fontWeight: '600' },
-  previewHeroVal:      { fontSize: 64, fontWeight: '700', color: GOOD, lineHeight: 70, fontFamily: 'Fraunces_600SemiBold' },
-  previewHeroSub:      { fontSize: 13, color: 'rgba(255,255,255,0.55)', fontFamily: 'Fraunces_400Regular' },
+  previewHeroLabel:    { fontSize: 12, color: 'rgba(255,255,255,0.8)', textTransform: 'uppercase', letterSpacing: 1.5, fontWeight: '600' },
+  previewHeroVal:      { fontSize: 64, fontWeight: '700', color: SHARE_GOOD, lineHeight: 70, fontFamily: 'Fraunces_600SemiBold' },
+  previewHeroSub:      { fontSize: 13, color: 'rgba(255,255,255,0.8)', fontFamily: 'Fraunces_400Regular' },
   previewStatPillGood: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(93,202,165,0.15)', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: 'rgba(93,202,165,0.25)' },
   previewStatPillBad:  { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(232,117,106,0.12)', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: 'rgba(232,117,106,0.25)' },
   previewStatPillIcon: { fontSize: 20 },
-  previewStatPillVal:  { fontSize: 17, fontWeight: '700', color: GOOD },
-  previewStatPillLabel:{ fontSize: 10, color: 'rgba(255,255,255,0.45)', fontWeight: '600', marginTop: 1 },
+  previewStatPillVal:  { fontSize: 17, fontWeight: '700', color: SHARE_GOOD },
+  previewStatPillLabel:{ fontSize: 10, color: 'rgba(255,255,255,0.8)', fontWeight: '600', marginTop: 1 },
   previewNetBadge:     { borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14, alignItems: 'center' },
   previewNetBadgeText: { fontSize: 15, fontWeight: '700' },
 

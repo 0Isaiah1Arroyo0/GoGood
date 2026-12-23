@@ -745,7 +745,7 @@ export default function ShoppingScreen() {
                             <Text style={{ fontSize: 12, color: colors.textSub, marginTop: 2 }}>{item.quantity}{item.unit ? ` ${item.unit}` : ''}</Text>
                           ) : null}
                         </View>
-                        <Text style={{ fontSize: 13, fontWeight: '700', color: done ? colors.textMuted : colors.teal }}>{done ? 'Again' : 'Find'}</Text>
+                        <Text style={{ fontSize: 13, fontWeight: '700', color: done ? colors.textMuted : colors.accentText }}>{done ? 'Again' : 'Find'}</Text>
                       </TouchableOpacity>
                     );
                   })}
@@ -840,9 +840,9 @@ function createStyles(c: ThemeColors, isDark = false) {
     inputLabel:     { fontSize: 12, fontWeight: '600', color: c.textSub, marginBottom: 6 },
     input:          { backgroundColor: c.inputBg, borderWidth: 1, borderColor: c.inputBorder, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, color: c.inputText },
     inputError:     { borderColor: '#E0574A' },
-    fieldError:     { fontSize: 11, color: '#E0574A', marginTop: 4 },
+    fieldError:     { fontSize: 11, color: c.dangerText, marginTop: 4 },
     inputNudge:     { borderColor: '#D69A2D' },
-    fieldNudge:     { fontSize: 11, color: '#B7801F', marginTop: 4 },
+    fieldNudge:     { fontSize: 11, color: c.amberText, marginTop: 4 },
     addConfirmBtn:  { borderRadius: 14, paddingVertical: 14, alignItems: 'center', marginTop: 18 },
     addConfirmText: { color: '#fff', fontWeight: '700', fontSize: 15 },
 
@@ -856,15 +856,15 @@ function createStyles(c: ThemeColors, isDark = false) {
     // Share card (always dark green so it looks the same wherever it's sent)
     shareCard:          { backgroundColor: '#0F7855', borderRadius: 22, padding: 22, overflow: 'hidden' },
     cardBrand:          { fontSize: 20, fontWeight: '800', color: 'white', fontFamily: 'Fraunces_600SemiBold' },
-    cardDate:           { fontSize: 12, fontWeight: '600', color: 'rgba(255,255,255,0.7)' },
+    cardDate:           { fontSize: 12, fontWeight: '600', color: 'white' },
     cardTitle:          { fontSize: 22, fontWeight: '800', color: 'white', fontFamily: 'Fraunces_600SemiBold' },
-    cardSub:            { fontSize: 12, color: 'rgba(255,255,255,0.7)', marginTop: 2, marginBottom: 14 },
+    cardSub:            { fontSize: 12, color: 'white', marginTop: 2, marginBottom: 14 },
     cardItemsContainer: { backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 14, overflow: 'hidden' },
     cardItemRow:        { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 11 },
     cardItemRowBorder:  { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.15)' },
     cardCheckbox:       { width: 18, height: 18, borderRadius: 5, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.7)' },
     cardItemName:       { fontSize: 14, color: 'white', fontWeight: '500', flex: 1 },
-    cardItemQty:        { fontSize: 12, color: 'rgba(255,255,255,0.6)', fontWeight: '400' },
-    cardOverflow:       { fontSize: 12, color: 'rgba(255,255,255,0.6)', paddingLeft: 28 },
+    cardItemQty:        { fontSize: 12, color: 'white', fontWeight: '400' },
+    cardOverflow:       { fontSize: 12, color: 'white', paddingLeft: 28 },
   });
 }

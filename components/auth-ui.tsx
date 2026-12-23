@@ -69,7 +69,7 @@ function createAuthStyles(c: ThemeColors, isDark: boolean) {
     fieldLabel:     { fontSize: 12, fontWeight: '600', color: c.textSub },
     input:          { backgroundColor: c.inputBg, borderWidth: 1, borderColor: c.inputBorder, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 13, fontSize: 15, color: c.inputText },
     inputError:     { borderColor: '#E0574A' },
-    errorText:      { fontSize: 12, color: '#E0574A', marginTop: 2 },
+    errorText:      { fontSize: 12, color: c.dangerText, marginTop: 2 },
     matchText:      { fontSize: 12, color: link, marginTop: 4 },
     forgotText:     { fontSize: 13, color: link, fontWeight: '600' },
     eyeBtn:         { position: 'absolute', right: 14, top: 0, bottom: 0, justifyContent: 'center' },

@@ -3132,17 +3132,6 @@ export default function FridgeScreen() {
             />
             {formErrors.name ? <Text style={styles.fieldError}>{formErrors.name}</Text> : null}
 
-            {/* Recent items, only while the name is empty */}
-            {!editItem && itemHistory.length > 0 && !form.name.trim() && (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ marginTop: 10 }} contentContainerStyle={{ gap: 8, paddingBottom: 4 }}>
-                {itemHistory.map(h => (
-                  <TouchableOpacity key={h.id} onPress={() => prefillFromHistory(h)} style={[styles.formChip, { backgroundColor: colors.surface }]} activeOpacity={0.8}>
-                    <Text style={styles.formChipText} numberOfLines={1}>{h.name}</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            )}
-
             {/* Go Good's guesses as three pills; tap one to change it */}
             {!!form.name.trim() && (
               <>

@@ -48,3 +48,6 @@ app-example
 
 # Supabase CLI temp files
 supabase/.temp/
+
+# Resend API key (read locally, never commit)
+.resend-key

@@ -325,15 +325,23 @@ export default function ShoppingScreen() {
   // Order: open the item in the chosen store's search, in the store's app or Safari.
   // (A browser sheet over the app cut off store cookie pop-ups, and kept its own cart
   // apart from the one in Safari.) We can't see the store's cart, so ask on return.
+  const markOrdered = (id: string, added: boolean) => setOrderedIds(prev => {
+    const next = new Set(prev);
+    if (added) next.add(id); else next.delete(id);
+    return next;
+  });
   const awayRef = useRef<{ item: ShoppingItem; store: string; left: boolean } | null>(null);
   const orderItem = async (item: ShoppingItem) => {
     const store = STORES.find(st => st.key === orderStore);
     if (!store) return;
     awayRef.current = { item, store: store.name, left: false };
+    const wasAdded = orderedIds.has(item.id);
+    markOrdered(item.id, false); // starts clear: only "Yes, I added it" ticks it
     try {
       await Linking.openURL(store.search(encodeURIComponent(item.name)));
     } catch {
       awayRef.current = null;
+      markOrdered(item.id, wasAdded);
       showAlert(`Couldn't open ${store.name}`, 'Check your internet connection and try again.');
     }
   };
@@ -347,14 +355,9 @@ export default function ShoppingScreen() {
       if (state !== 'active' || !away.left) return;
       awayRef.current = null;
       const { item, store } = away;
-      const mark = (added: boolean) => setOrderedIds(prev => {
-        const next = new Set(prev);
-        if (added) next.add(item.id); else next.delete(item.id);
-        return next;
-      });
       timer = setTimeout(() => showAlert(`Did you add ${item.name} to your ${store} cart?`, undefined, [
-        { text: 'Yes, I added it', icon: 'checkmark', onPress: () => mark(true) },
-        { text: 'Not yet', style: 'cancel', onPress: () => mark(false) },
+        { text: 'Yes, I added it', icon: 'checkmark', onPress: () => markOrdered(item.id, true) },
+        { text: 'Not yet', style: 'cancel', onPress: () => markOrdered(item.id, false) },
       ]), 350);
     });
     return () => { sub.remove(); clearTimeout(timer); };
@@ -1021,14 +1024,22 @@ export default function ShoppingScreen() {
                     const done = orderedIds.has(item.id);
                     return (
                       <TouchableOpacity
-                        key={item.id}
+                        // A new key redraws the whole row, so an old tick can't stay on screen
+                        key={`${item.id}-${done ? 'added' : 'open'}`}
                         style={[styles.itemRow, idx > 0 && styles.itemRowBorder]}
                         onPress={() => orderItem(item)}
                         activeOpacity={0.7}
                       >
-                        <View style={[styles.checkbox, done && styles.checkboxChecked]}>
+                        <TouchableOpacity
+                          style={[styles.checkbox, done && styles.checkboxChecked]}
+                          onPress={() => markOrdered(item.id, !done)}
+                          hitSlop={{ top: 14, bottom: 14, left: 14, right: 10 }}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: done }}
+                          accessibilityLabel={`${item.name} is in my cart`}
+                        >
                           {done && <Text style={{ color: 'white', fontSize: 13, fontWeight: '800' }}>✓</Text>}
-                        </View>
+                        </TouchableOpacity>
                         <View style={{ flex: 1 }}>
                           <Text style={{ fontSize: 15, fontWeight: '600', color: done ? colors.textMuted : colors.text }} numberOfLines={1}>{item.name}</Text>
                           {item.quantity ? (

@@ -89,7 +89,7 @@ function buildShareText(items: ShoppingItem[]): string {
     lines.push(`☐ ${item.name}${qty}`);
   }
   if (done.length) {
-    lines.push('\nIn the cart:');
+    lines.push('\nGot it:');
     for (const item of done) lines.push(`✓ ${item.name}`);
   }
   return lines.join('\n');
@@ -510,7 +510,7 @@ export default function ShoppingScreen() {
             {checked.length > 0 && (
               <View>
                 <View style={styles.groupHeaderRow}>
-                  <Text style={[styles.groupLabel, { marginBottom: 0 }]}>In your cart · {checked.length}</Text>
+                  <Text style={[styles.groupLabel, { marginBottom: 0 }]}>Got it · {checked.length}</Text>
                   <TouchableOpacity onPress={handleClearChecked} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
                     <Text style={styles.groupAction}>Clear</Text>
                   </TouchableOpacity>
@@ -723,7 +723,7 @@ export default function ShoppingScreen() {
             (() => {
               const toOrder = items.filter(i => !i.checked);
               if (toOrder.length === 0) {
-                return <Text style={[styles.emptySub, { paddingVertical: 24 }]}>Nothing left to order. Everything on your list is in the cart.</Text>;
+                return <Text style={[styles.emptySub, { paddingVertical: 24 }]}>Nothing left to order. You&apos;ve got everything on your list.</Text>;
               }
               return (
                 <View style={styles.group}>

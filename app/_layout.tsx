@@ -10,6 +10,7 @@ import {
   Fraunces_400Regular_Italic,
 } from '@expo-google-fonts/fraunces';
 import * as SplashScreen from 'expo-splash-screen';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ShareIntentProvider } from 'expo-share-intent';
 import { ThemeProvider, useTheme } from './context/theme';
@@ -94,6 +95,7 @@ export default function RootLayout() {
   if (!loaded && !error) return null;
 
   return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
     <ShareIntentProvider>
       <SafeAreaProvider>
         <ThemeProvider>
@@ -105,5 +107,6 @@ export default function RootLayout() {
         </ThemeProvider>
       </SafeAreaProvider>
     </ShareIntentProvider>
+    </GestureHandlerRootView>
   );
 }

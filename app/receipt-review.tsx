@@ -384,7 +384,7 @@ export default function ReceiptReviewScreen() {
               <Text style={{ fontSize: 13, color: colors.textSub, lineHeight: 18 }}>
                 <Text style={{ fontWeight: '700', color: colors.text }}>{visibleDrafts.length} item{visibleDrafts.length !== 1 ? 's' : ''} found</Text>
                 {checks.size > 0 && (
-                  <Text style={{ color: '#C98A1B' }}> · {checks.size} worth a double-check</Text>
+                  <Text style={{ color: colors.amberText }}> · {checks.size} worth a double-check</Text>
                 )}
                 {labelDateCount > 0 && (
                   <Text style={{ color: colors.accentText }}> · {labelDateCount} date{labelDateCount === 1 ? '' : 's'} read from labels</Text>
@@ -530,7 +530,7 @@ function DraftCard({ draft, colors, isDark, onUpdate, onRemove, onScanBarcode, e
           {check ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
               <Text style={{ fontSize: 11 }}>🤔</Text>
-              <Text style={{ fontSize: 11.5, fontWeight: '600', color: '#C98A1B', flexShrink: 1 }} numberOfLines={2}>
+              <Text style={{ fontSize: 11.5, fontWeight: '600', color: colors.amberText, flexShrink: 1 }} numberOfLines={2}>
                 Hmm, worth a double-check: {check}
               </Text>
             </View>

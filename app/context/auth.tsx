@@ -12,6 +12,7 @@ const USER_STORAGE_KEYS = [
   'gogood_gone_bad',
   'gogood_seed_v3',
   'gogood_opened_sections',
+  'gogood_closed_sections',
   'gogood_notifs',
   'gogood_goal_week',
   'gogood_goal_month',

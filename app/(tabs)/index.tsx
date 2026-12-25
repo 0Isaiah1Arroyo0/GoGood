@@ -3,6 +3,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { StyleSheet, Text, View, ScrollView, TouchableOpacity, Animated, Modal, TextInput, KeyboardAvoidingView, Platform, Switch, Linking, Alert, Image, Dimensions, Easing, Keyboard, LayoutAnimation, UIManager, PanResponder, AppState } from 'react-native';
 import { useTabBarSpace } from '@/components/tab-bar-space';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import SwipeRow from '@/components/swipe-row';
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
@@ -42,7 +43,7 @@ import {
 type Badge = 'red' | 'amber' | 'green' | 'blue' | 'black';
 type Category = 'fridge' | 'freezer' | 'pantry';
 type TabView  = 'fridge' | 'freezer' | 'pantry' | 'all';
-type SortBy   = 'expiry' | 'expiryAsc' | 'alpha' | 'alphaDesc' | 'protein' | 'proteinAsc' | 'cal' | 'calAsc' | 'qty' | 'qtyAsc' | 'recent' | 'oldest' | 'category';
+type SortBy   = 'date' | 'expiry' | 'expiryAsc' | 'alpha' | 'alphaDesc' | 'protein' | 'proteinAsc' | 'cal' | 'calAsc' | 'qty' | 'qtyAsc' | 'recent' | 'oldest' | 'category';
 
 interface Item {
   id: number; icon: string; name: string; baseName: string; batch: number;
@@ -833,6 +834,16 @@ function getDaysLeft(d: string): number {
   return Math.ceil((new Date(d).getTime() - today.getTime()) / 86400000);
 }
 
+// Sorts soonest first. Items with no date come back as Infinity, so they go last.
+function daysForSort(i: { expiryDate: string }): number {
+  const d = getDaysLeft(i.expiryDate);
+  return isNaN(d) ? Infinity : d;
+}
+const soonestFirst = (a: { expiryDate: string }, b: { expiryDate: string }) => {
+  const x = daysForSort(a), y = daysForSort(b);
+  return x === y ? 0 : x - y;
+};
+
 function getBadge(days: number, cat: string): Badge {
   if (days < 0) return 'black';
   if (cat === 'freezer') return 'blue';
@@ -842,6 +853,7 @@ function getBadge(days: number, cat: string): Badge {
 }
 
 function getExpiryText(days: number): string {
+  if (isNaN(days)) return 'no date';
   if (days < 0) return 'expired';
   if (days === 0) return 'today';
   if (days === 1) return 'tomorrow';
@@ -849,6 +861,7 @@ function getExpiryText(days: number): string {
 }
 
 const SORT_LABELS: Record<SortBy, string> = {
+  date:        'By Date',
   expiry:      'Expiring First',
   expiryAsc:   'Freshest First',
   alpha:       'A → Z',
@@ -1367,7 +1380,9 @@ export default function FridgeScreen() {
   const [items, setItems]               = useState<Item[]>([]);
   const [expanded, setExpanded]         = useState<number | null>(null);
   const [activeTab, setActiveTab]       = useState<TabView>('all');
-  const [openedSections, setOpenedSections] = useState<Set<string>>(new Set());
+  const [closedSections, setClosedSections] = useState<Set<string>>(new Set()); // categories start open
+  const [swipedId, setSwipedId]         = useState<number | null>(null);
+  const lastSwipe = useRef(0);
   const [showAdd, setShowAdd]           = useState(false);
   const [editItem, setEditItem]         = useState<Item | null>(null);
   const [form, setForm]                 = useState(emptyForm());
@@ -1411,7 +1426,7 @@ export default function FridgeScreen() {
   const expirySuggested = false;
 
   const [nextId, setNextId]             = useState(100);
-  const [sortBy, setSortBy]             = useState<SortBy>('category');
+  const [sortBy, setSortBy]             = useState<SortBy>('date');
   const [scanning, setScanning]         = useState(false);
   const [searchQuery, setSearchQuery]   = useState('');
   const [showSortFilter, setShowSortFilter]         = useState(false);
@@ -1457,6 +1472,11 @@ export default function FridgeScreen() {
   const [toastMsg, setToastMsg]         = useState('');
   const [toastBad, setToastBad]         = useState(false);
   const toastAnim = useRef(new Animated.Value(0)).current;
+  // The last item marked used, while its Undo bar is showing
+  const [undo, setUndo] = useState<{ item: Item; index: number; loggedAt: string } | null>(null);
+  const undoShowing = !!undo;
+  const usingIds = useRef<Set<number>>(new Set());               // being marked used right now
+  const reportQueue = useRef<Promise<unknown>>(Promise.resolve()); // food report writes, one at a time
 
   const [stats, setStats] = useState({ goneGood: 0, goneBad: 0, totalAdded: 0 });
   const [householdId,   setHouseholdId]   = useState<string | null>(null);
@@ -1538,14 +1558,9 @@ export default function FridgeScreen() {
       setHydrated(true);
     };
     loadItems();
-    // Restore which sections the user last had open. Default is all-collapsed —
-    // only sections the user explicitly opened are remembered across sessions.
-    AsyncStorage.getItem('gogood_opened_sections').then(sv => {
-      if (sv) {
-        const keys: string[] = JSON.parse(sv);
-        setOpenedSections(new Set(keys));
-      }
-      // No saved state → leave openedSections empty = all collapsed (desired default)
+    // Categories are open unless the user closed them; the closed ones are remembered.
+    AsyncStorage.getItem('gogood_closed_sections').then(sv => {
+      if (sv) setClosedSections(new Set(JSON.parse(sv) as string[]));
     });
   }, [user?.id]);
 
@@ -1555,13 +1570,25 @@ export default function FridgeScreen() {
     if (!hydratedRef.current) return;
     AsyncStorage.setItem('gogood_items', JSON.stringify(items));
     if (!user?.id) return;
+    // While Undo is showing, the server keeps the used item. Once it's deleted there,
+    // a partner's item can't be put back.
+    if (undoShowing) return;
     const t = setTimeout(() => {
       AsyncStorage.getItem(HOUSEHOLD_KEY).then(hhId => {
         pushItems(items, user.id!, hhId ?? undefined, { deletePartnerItems: true });
       });
     }, 1000);
     return () => clearTimeout(t);
-  }, [items]);
+  }, [items, undoShowing]);
+
+  // Undo goes away after a few seconds, or when leaving the screen or the app
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(null), 6000);
+    const sub = AppState.addEventListener('change', st => { if (st !== 'active') setUndo(null); });
+    return () => { clearTimeout(t); sub.remove(); };
+  }, [undo]);
+  useFocusEffect(useCallback(() => () => { setUndo(null); setSwipedId(null); }, []));
 
   useEffect(() => {
     if (!householdId) return;
@@ -1814,6 +1841,7 @@ export default function FridgeScreen() {
       pendingTabFadeIn.current = true;
       setActiveTab(tab);
       setExpanded(null);
+      setSwipedId(null);
     });
   };
 
@@ -1899,21 +1927,32 @@ export default function FridgeScreen() {
   const allInTab        = activeTab === 'all' ? [...items] : items.filter(i => i.category === activeTab);
   // Expiring soon = still good but within 3 days. Expired items are moved to the
   // food report's "Gone bad" list automatically, so they never show here.
+  const hasFilters      = filterFoodCats.length + filterExpiry.length + filterNutrition.length > 0;
+  // By date (the default): what needs using first, then the rest in groups. Follows the
+  // chosen tab, search and filters, and each item lands in exactly one place.
+  const byDate          = sortBy === 'date' ? [...filtered].sort(soonestFirst) : [];
+  const between         = (lo: number, hi: number) => byDate.filter(i => { const d = getDaysLeft(i.expiryDate); return d >= lo && d <= hi; });
+  const useFirst        = between(0, 3);
+  const dateGroups      = [
+    { name: 'Past date',   items: between(-Infinity, -1) }, // a partner's; their phone moves it to gone bad
+    { name: 'This week',   items: between(4, 7) },
+    { name: 'Still fresh', items: between(8, Infinity) },
+    { name: 'No date',     items: byDate.filter(i => isNaN(getDaysLeft(i.expiryDate))) },
+  ].filter(g => g.items.length > 0);
   const allExpiringSoon = items.filter(i => { const d = getDaysLeft(i.expiryDate); return d >= 0 && d <= 3; });
-  const expiringSoon    = allInTab.filter(i => getDaysLeft(i.expiryDate) <= 3).length;
 
   const availableFoodCats = [...new Set(allInTab.map(i => resolveCategory(i)))].sort();
 
   // Whether the list is rendered as flat (no category sections) — sections only exist in category sort with no filters
-  const noSections = ['expiry', 'expiryAsc'].includes(sortBy)
+  const noSections = ['date', 'expiry', 'expiryAsc'].includes(sortBy)
     || filterFoodCats.length > 0 || filterExpiry.length > 0 || filterNutrition.length > 0
     || filtered.length === 0;
   const sectKeys = noSections
     ? []
     : [...new Set(filtered.map(i => `${activeTab}_${resolveCategory(i)}`))];
 
-  const collapseAll = () => setOpenedSections(prev => { const n = new Set(prev); sectKeys.forEach(k => n.delete(k)); return n; });
-  const expandAll   = () => setOpenedSections(prev => { const n = new Set(prev); sectKeys.forEach(k => n.add(k)); return n; });
+  const collapseAll = () => setClosedSections(prev => { const n = new Set(prev); sectKeys.forEach(k => n.add(k)); return n; });
+  const expandAll   = () => setClosedSections(prev => { const n = new Set(prev); sectKeys.forEach(k => n.delete(k)); return n; });
 
   const goodBotMsg = () => {
     if (items.length === 0) return 'add items to get started';
@@ -1943,21 +1982,18 @@ export default function FridgeScreen() {
   // Record a partial use in the food report ("used 1 lb") and count it as a rescue.
   const logPortionUsed = (item: Item, amount: number) => {
     const portionStr = item.unit ? `${fmtQty(amount)} ${item.unit}` : fmtQty(amount);
-    AsyncStorage.getItem('gogood_gone_good').then(val => {
-      const prev = val ? JSON.parse(val) : [];
-      const entry = {
-        id: item.id,
-        name: item.baseName,
-        icon: item.icon,
-        date: new Date().toISOString(),
-        expiryDate: item.expiryDate,
-        category: resolveCategory(item),
-        storageLocation: item.category,
-        daysLeft: item.days,
-        portion: portionStr,
-      };
-      AsyncStorage.setItem('gogood_gone_good', JSON.stringify([entry, ...prev]));
-    });
+    const entry = {
+      id: item.id,
+      name: item.baseName,
+      icon: item.icon,
+      date: new Date().toISOString(),
+      expiryDate: item.expiryDate,
+      category: resolveCategory(item),
+      storageLocation: item.category,
+      daysLeft: item.days,
+      portion: portionStr,
+    };
+    editGoneGood(prev => [entry, ...prev]);
     updateStats('goneGood');
     return portionStr;
   };
@@ -1987,24 +2023,60 @@ export default function FridgeScreen() {
     }
   };
 
-  const updateStats = (key: 'goneGood' | 'goneBad' | 'totalAdded') => {
-    setStats(prev => { const u = { ...prev, [key]: prev[key] + 1 }; AsyncStorage.setItem('gogood_stats', JSON.stringify(u)); return u; });
+  const updateStats = (key: 'goneGood' | 'goneBad' | 'totalAdded', by = 1) => {
+    // Start from the saved totals: other screens (recipes, food report) change them too
+    reportQueue.current = reportQueue.current.then(async () => {
+      const raw = await AsyncStorage.getItem('gogood_stats');
+      const saved = { goneGood: 0, goneBad: 0, totalAdded: 0, ...(raw ? JSON.parse(raw) : {}) };
+      const next = { ...saved, [key]: Math.max(0, saved[key] + by) };
+      await AsyncStorage.setItem('gogood_stats', JSON.stringify(next));
+      setStats(next);
+    }).catch(() => {});
   };
 
-  const goneGood = (item: Item) => {
+  const editGoneGood = (change: (prev: any[]) => any[]) => {
+    reportQueue.current = reportQueue.current.then(async () => {
+      const raw = await AsyncStorage.getItem('gogood_gone_good');
+      await AsyncStorage.setItem('gogood_gone_good', JSON.stringify(change(raw ? JSON.parse(raw) : [])));
+    }).catch(() => {});
+  };
+
+  // Mark an item used. `dir` is the way the card slides out: left after a swipe.
+  const goneGood = (item: Item, dir: 1 | -1 = 1) => {
+    if (usingIds.current.has(item.id)) return; // a double tap must not count twice
+    usingIds.current.add(item.id);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    animateRemove(item.id, 1, () => {
+    const index    = items.findIndex(i => i.id === item.id);
+    const loggedAt = new Date().toISOString();
+    animateRemove(item.id, dir, () => {
+      usingIds.current.delete(item.id);
       setItems(prev => prev.filter(i => i.id !== item.id));
-      if (expanded === item.id) setExpanded(null);
-      AsyncStorage.getItem('gogood_gone_good').then(val => {
-        const prev = val ? JSON.parse(val) : [];
-        const entry = { id: item.id, name: item.baseName, icon: item.icon, date: new Date().toISOString(), expiryDate: item.expiryDate, category: resolveCategory(item), storageLocation: item.category, daysLeft: item.days };
-        AsyncStorage.setItem('gogood_gone_good', JSON.stringify([entry, ...prev]));
-      });
+      setExpanded(prev => prev === item.id ? null : prev);
+      setSwipedId(prev => prev === item.id ? null : prev);
+      const entry = { id: item.id, name: item.baseName, icon: item.icon, date: loggedAt, expiryDate: item.expiryDate, category: resolveCategory(item), storageLocation: item.category, daysLeft: item.days };
+      editGoneGood(prev => [entry, ...prev]);
+      updateStats('goneGood');
+      setUndo({ item, index, loggedAt });
     });
     triggerBlast(false);
-    setTimeout(() => showToast(`${item.baseName} gone good`), 700);
-    updateStats('goneGood');
+  };
+
+  // Put the item back and take its entry and count out of the food report.
+  const undoGoneGood = () => {
+    if (!undo) return;
+    const { item, index, loggedAt } = undo;
+    const me = user?.id ?? '';
+    Haptics.selectionAsync();
+    animateSections();
+    setItems(prev => {
+      if (prev.some(i => itemKey(i, me) === itemKey(item, me))) return prev;
+      const next = [...prev];
+      next.splice(index < 0 ? next.length : index, 0, item);
+      return next;
+    });
+    editGoneGood(prev => prev.filter(e => !(e.id === item.id && e.date === loggedAt)));
+    updateStats('goneGood', -1);
+    setUndo(null);
   };
 
   const removeItem = (id: number) => {
@@ -2656,10 +2728,10 @@ export default function FridgeScreen() {
 
   const toggleSection = (key: string) => {
     animateSections();
-    setOpenedSections(prev => {
+    setClosedSections(prev => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key); else next.add(key);
-      AsyncStorage.setItem('gogood_opened_sections', JSON.stringify([...next]));
+      AsyncStorage.setItem('gogood_closed_sections', JSON.stringify([...next]));
       return next;
     });
   };
@@ -2689,7 +2761,7 @@ export default function FridgeScreen() {
           if (sortBy === 'oldest')      return a.addedAt - b.addedAt;
           return getDaysLeft(a.expiryDate) - getDaysLeft(b.expiryDate); // default: soonest first
         });
-        const collapsed = !openedSections.has(key);
+        const collapsed = closedSections.has(key);
         return (
           <View key={key}>
             <TouchableOpacity
@@ -2720,24 +2792,26 @@ export default function FridgeScreen() {
   };
 
   const renderItems = () => {
-    const isFlat = ['expiry', 'expiryAsc'].includes(sortBy) || filterFoodCats.length > 0 || filterExpiry.length > 0 || filterNutrition.length > 0;
-
-    // ── Flat / sorted mode ─────────────────────────────────────────
-    if (isFlat) {
+    // ── By date (the default) ──────────────────────────────────────
+    if (sortBy === 'date') {
       return (
         <>
-          {filtered.map(item => (
-            <View key={item.id}>
-              {activeTab === 'all' && (
-                <View style={styles.locationTag}>
-                  <Text style={[styles.locationTagText, { color: colors.textMuted }]}>{item.category}</Text>
-                </View>
-              )}
-              {renderItemCard(item)}
+          {dateGroups.map(g => (
+            <View key={g.name}>
+              <View style={styles.dateHeader}>
+                <Text style={styles.dateHeaderText} accessibilityRole="header">{g.name}</Text>
+                <Text style={styles.dateHeaderCount}>{g.items.length}</Text>
+              </View>
+              {g.items.map(item => renderItemCard(item))}
             </View>
           ))}
         </>
       );
+    }
+
+    // ── Flat / sorted mode ─────────────────────────────────────────
+    if (sortBy === 'expiry' || sortBy === 'expiryAsc' || hasFilters) {
+      return <>{filtered.map(item => renderItemCard(item))}</>;
     }
 
     // ── Category tree (all tabs) ────────────────────────────────────
@@ -2803,18 +2877,71 @@ export default function FridgeScreen() {
     </View>
   );
 
+  // Food due in the next three days, on top of the by-date list.
+  const renderUseFirst = () => useFirst.length === 0 ? null : (
+    <View style={styles.useFirst}>
+      <View style={styles.useFirstHead}>
+        <Text style={styles.useFirstTitle} accessibilityRole="header">Use first</Text>
+        <Text style={styles.useFirstCount}>{useFirst.length} in the next 3 days</Text>
+      </View>
+      {useFirst.map(item => renderItemCard(item))}
+      <TouchableOpacity
+        style={[styles.useFirstBtn, raisedGreen(isDark)]}
+        onPress={() => router.navigate('/(tabs)/goodbot' as any)}
+        activeOpacity={0.85}
+        accessibilityRole="button"
+      >
+        <Text style={styles.useFirstBtnText}>Ask Good Bot what to make</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  // Item count and the Sort & Filter button, under the Use first card.
+  const renderListBar = () => (
+    <View style={styles.sortBar}>
+      <Text style={styles.sortBarLabel}>
+        {filtered.length} item{filtered.length === 1 ? '' : 's'} · {sortBy === 'date' ? 'swipe left when used' : SORT_LABELS[sortBy].toLowerCase()}
+      </Text>
+      <TouchableOpacity style={styles.sortFilterBtn} onPress={() => setShowSortFilter(true)} accessibilityRole="button">
+        {hasFilters && (
+          <View style={styles.filterBadge}>
+            <Text style={styles.filterBadgeText}>
+              {filterExpiry.length + filterFoodCats.length + filterNutrition.length}
+            </Text>
+          </View>
+        )}
+        <Text style={styles.sortFilterBtnText}>sort & filter</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
   const renderItemCard = (item: Item) => {
     const liveDays    = getDaysLeft(item.expiryDate);
     const liveBadge   = getBadge(liveDays, item.category);
     const liveExpires = getExpiryText(liveDays);
     const { x, op }   = getRemoveAnim(item.id);
     const { brand, product } = splitBrand(item.baseName);
+    const qtyText     = item.unit ? `${fmtQty(item.qtyNum)} ${item.unit}` : item.qty || fmtQty(item.qtyNum);
+    const place       = item.category.charAt(0).toUpperCase() + item.category.slice(1);
     return (
     <Animated.View key={item.id} style={{ transform: [{ translateX: x }], opacity: op, marginBottom: styles.itemWrapMargin.height }}>
+    <SwipeRow
+      label="Used it"
+      accessibilityLabel={`Used ${item.baseName}`}
+      open={swipedId === item.id}
+      onOpenChange={open => { lastSwipe.current = Date.now(); setSwipedId(prev => open ? item.id : prev === item.id ? null : prev); }}
+      onSwipeStart={() => { lastSwipe.current = Date.now(); setSwipedId(item.id); setExpanded(null); }}
+      onAction={() => goneGood(item, -1)}
+    >
     <View style={[styles.itemCard, expanded === item.id && styles.itemCardExpanded]}>
       <TouchableOpacity
         style={styles.itemMain}
+        accessibilityActions={[{ name: 'used', label: 'Used it' }]}
+        onAccessibilityAction={() => goneGood(item)}
         onPress={() => {
+          if (Date.now() - lastSwipe.current < 150) return;      // the end of a swipe, not a tap
+          if (swipedId === item.id) { setSwipedId(null); return; } // tapping a swiped card closes it
+          setSwipedId(null);
           Haptics.selectionAsync();
           LayoutAnimation.configureNext({
             duration: 180,
@@ -2826,13 +2953,14 @@ export default function FridgeScreen() {
         }}
         activeOpacity={0.7}
       >
+        <FoodIcon emoji={item.icon} size={36} />
         <View style={styles.itemInfo}>
           {brand ? <Text style={styles.itemBrand} numberOfLines={1}>{brand}</Text> : null}
           <Text style={[styles.itemName, liveBadge === 'black' && { color: colors.textSub }]} numberOfLines={expanded === item.id ? undefined : 2}>
             {product}
             {item.batch > 1 && <Text style={styles.batchInline}> · batch {item.batch}</Text>}
           </Text>
-          <Text style={styles.itemQty}>{item.unit ? `${fmtQty(item.qtyNum)} ${item.unit}` : item.qty || fmtQty(item.qtyNum)}</Text>
+          <Text style={styles.itemQty}>{activeTab === 'all' ? `${qtyText} · ${place}` : qtyText}</Text>
         </View>
         <View style={styles.itemRight}>
           <View style={[styles.badge, { backgroundColor: iconBg[liveBadge] }]}>
@@ -2846,26 +2974,28 @@ export default function FridgeScreen() {
           {item.servingSize ? (
             <Text style={{ fontSize: 10, color: colors.textMuted }}>serving: {item.servingSize}</Text>
           ) : null}
-          {/* One row of three matching buttons */}
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {[
+              { label: 'Used it',       onPress: () => goneGood(item), primary: true },
               { label: 'Use a portion', onPress: () => { setUseModalItem(item); setUseAmount(''); } },
               { label: 'Edit',          onPress: () => openEdit(item) },
               { label: 'Remove',        onPress: () => confirmRemove(item) },
             ].map(b => (
               <TouchableOpacity
                 key={b.label}
-                style={[styles.sfChip, { minHeight: 36, borderColor: colors.border, backgroundColor: colors.surface }]}
+                style={[styles.itemAction, { borderColor: colors.border, backgroundColor: colors.surface }, b.primary && { borderColor: colors.btnPrimary, backgroundColor: colors.btnPrimary }]}
                 onPress={b.onPress}
+                accessibilityRole="button"
                 activeOpacity={0.75}
               >
-                <Text style={[styles.sfChipText, { color: colors.textSub }]} numberOfLines={1}>{b.label}</Text>
+                <Text style={[styles.sfChipText, { color: b.primary ? colors.btnPrimaryText : colors.textSub }]} numberOfLines={1}>{b.label}</Text>
               </TouchableOpacity>
             ))}
           </View>
         </View>
       )}
     </View>
+    </SwipeRow>
     </Animated.View>
     );
   };
@@ -2903,6 +3033,7 @@ export default function FridgeScreen() {
         <Animated.View style={[
           styles.toast,
           toastBad && styles.toastBad,
+          undoShowing && { bottom: tabSpace + 76 }, // clear of the Undo bar
           { opacity: toastAnim, transform: [{ translateY: toastAnim.interpolate({ inputRange: [0,1], outputRange: [-16, 0] }) }] }
         ]}>
           <Text style={styles.toastText}>{toastMsg}</Text>
@@ -2949,55 +3080,6 @@ export default function FridgeScreen() {
 
 
         <Animated.View style={{ flex: 1, opacity: contentOpacity, transform: [{ translateY: contentSlide }] }}>
-        {/* ── Sort bar ── */}
-        <View style={styles.sortBar}>
-          <View style={styles.sortBarLeft}>
-            {allExpiringSoon.length > 0 ? (
-              <TouchableOpacity style={styles.expiringBadge} onPress={() => setShowExpiringDetail(true)}>
-                <Text style={styles.expiringBadgeText}>{allExpiringSoon.length} expiring soon</Text>
-              </TouchableOpacity>
-            ) : (
-              !['expiry','expiryAsc'].includes(sortBy) && filterFoodCats.length === 0 && filterExpiry.length === 0 && filterNutrition.length === 0 && filtered.length > 0 && (() => {
-                const sectionKeys = [...new Set(filtered.map(i => `${activeTab}_${resolveCategory(i)}`))];
-                const allCollapsed = sectionKeys.length > 0 && sectionKeys.every(k => !openedSections.has(k));
-                return (
-                  <TouchableOpacity
-                    style={styles.collapseAllBtn}
-                    onPress={() => {
-                      animateSections();
-                      if (allCollapsed) {
-                        setOpenedSections(prev => { const n = new Set(prev); sectionKeys.forEach(k => n.add(k)); return n; });
-                      } else {
-                        setOpenedSections(prev => { const n = new Set(prev); sectionKeys.forEach(k => n.delete(k)); return n; });
-                      }
-                    }}
-                  >
-                    <Text style={[styles.collapseAllText, { color: colors.textSub }]}>
-                      {allCollapsed ? 'expand all' : 'collapse all'}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })()
-            )}
-          </View>
-          <Text style={styles.sortBarLabel}>{SORT_LABELS[sortBy].toUpperCase()}</Text>
-          <View style={styles.sortBarRight}>
-            <TouchableOpacity
-              style={styles.sortFilterBtn}
-              onPress={() => setShowSortFilter(true)}
-            >
-              {(filterExpiry.length + filterFoodCats.length + filterNutrition.length) > 0 && (
-                <View style={styles.filterBadge}>
-                  <Text style={styles.filterBadgeText}>
-                    {filterExpiry.length + filterFoodCats.length + filterNutrition.length}
-                  </Text>
-                </View>
-              )}
-              <Text style={styles.sortFilterBtnText}>sort & filter</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
         {/* ── Items ── */}
         <View style={{ flex: 1 }}>
         <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: INVENTORY_FADE_H - 16, paddingBottom: tabSpace + 12 }}>
@@ -3022,6 +3104,8 @@ export default function FridgeScreen() {
                 </TouchableOpacity>
               </View>
             )}
+            {renderUseFirst()}
+            {hydrated && (items.length > 0 || hasFilters) && renderListBar()}
             {/* Don't show "empty" until items have finished loading */}
             {(filtered.length === 0 && !hydrated) || showSnapCard ? null : filtered.length === 0 ? (
               <View style={styles.emptyState}>
@@ -3036,6 +3120,15 @@ export default function FridgeScreen() {
         </View>
 
         </Animated.View>
+
+        {undo && (
+          <View style={[styles.undoBar, { bottom: tabSpace + 14 }]} accessibilityLiveRegion="polite">
+            <Text style={styles.undoText} numberOfLines={2}>{undo.item.baseName} marked gone good</Text>
+            <TouchableOpacity style={styles.undoBtn} onPress={undoGoneGood} accessibilityRole="button" accessibilityLabel={`Undo, put ${undo.item.baseName} back`}>
+              <Text style={styles.undoBtnText}>Undo</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         {drawerEl}
 
@@ -3422,7 +3515,7 @@ export default function FridgeScreen() {
             {/* Sort — rows of two */}
             {sfSection('sort', 'Sort by', SORT_LABELS[sortBy], (
               <View style={{ gap: 8 }}>
-                {sfOptionRow(null, [['category', 'By category']].map(([k, l]) => ({
+                {sfOptionRow(null, [['date', 'By date'], ['category', 'By category']].map(([k, l]) => ({
                   key: k, label: l, selected: sortBy === k,
                   onPress: () => { Haptics.selectionAsync(); setSortBy(k as SortBy); },
                 })))}
@@ -3470,7 +3563,7 @@ export default function FridgeScreen() {
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 20 }}>
               <TouchableOpacity
                 style={[styles.sfFooterBtn, { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface }]}
-                onPress={() => { Haptics.selectionAsync(); setFilterExpiry([]); setFilterFoodCats([]); setFilterNutrition([]); setSortBy('category'); }}
+                onPress={() => { Haptics.selectionAsync(); setFilterExpiry([]); setFilterFoodCats([]); setFilterNutrition([]); setSortBy('date'); }}
               >
                 <Text style={{ fontSize: 14, fontWeight: '600', color: colors.textSub }}>Reset</Text>
               </TouchableOpacity>
@@ -3734,8 +3827,6 @@ function createStyles(c: ThemeColors, compact = false, isDark = false) { return 
   logoGreen:             { color: c.teal, fontFamily: 'Fraunces_600SemiBold' },
   menuBtn:               { width: 32, height: 32, justifyContent: 'center', gap: 5 },
   menuLine:              { width: 20, height: 1.5, backgroundColor: c.text, borderRadius: 999 },
-  expiringBadge:         { paddingVertical: 7, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface, ...raised(isDark) },
-  expiringBadgeText:     { fontSize: 12, fontWeight: '600', color: c.textSub },
   scanIconBtn:           { width: 34, height: 34, borderRadius: 17, backgroundColor: c.teal, alignItems: 'center', justifyContent: 'center', shadowColor: isDark ? '#8DB89A' : '#085041', shadowOffset: { width: 0, height: 5 }, shadowOpacity: isDark ? 0.25 : 0.18, shadowRadius: isDark ? 12 : 14, elevation: 6 },
 
   // Search
@@ -3752,12 +3843,21 @@ function createStyles(c: ThemeColors, compact = false, isDark = false) { return 
 
 
   // Sort bar
-  sortBar:               { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 8 },
-  collapseAllText:       { fontSize: 12, fontWeight: '600' },
-  collapseAllBtn:        { paddingVertical: 7, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface, ...raised(isDark) },
-  sortBarLeft:           { flex: 1, alignItems: 'flex-start' },
-  sortBarRight:          { flex: 1, alignItems: 'flex-end' },
-  sortBarLabel:          { fontSize: 10, fontWeight: '700', color: c.text, letterSpacing: 0.5 },
+  sortBar:               { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingTop: 2, paddingBottom: 6 },
+  sortBarLabel:          { flex: 1, fontSize: 13, color: c.textSub },
+  useFirst:              { marginBottom: 14, paddingTop: 12, paddingHorizontal: 10, paddingBottom: 10, borderRadius: 20, borderWidth: 1, borderColor: isDark ? 'rgba(224,169,74,0.28)' : '#ECD9A3', backgroundColor: isDark ? 'rgba(224,169,74,0.14)' : '#FFF3D1' },
+  useFirstHead:          { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, paddingHorizontal: 4, marginBottom: 8 },
+  useFirstTitle:         { fontSize: 20, lineHeight: 26, color: c.text, fontFamily: 'Fraunces_600SemiBold' },
+  useFirstCount:         { fontSize: 13, color: c.amberText },
+  useFirstBtn:           { minHeight: 46, marginTop: 2, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: c.btnPrimary },
+  useFirstBtnText:       { fontSize: 15, fontWeight: '700', color: '#fff' },
+  dateHeader:            { flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingTop: 12, paddingBottom: 8 },
+  dateHeaderText:        { fontSize: 15, fontWeight: '700', color: c.text },
+  dateHeaderCount:       { fontSize: 13, color: c.textSub },
+  undoBar:               { position: 'absolute', left: 16, right: 16, minHeight: 48, paddingLeft: 16, paddingRight: 6, borderRadius: 14, flexDirection: 'row', alignItems: 'center', backgroundColor: c.btnPrimary, zIndex: 101, elevation: 8 },
+  undoText:              { flex: 1, fontSize: 14, color: c.btnPrimaryText },
+  undoBtn:               { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
+  undoBtnText:           { fontSize: 14, fontWeight: '700', color: c.btnPrimaryText, textDecorationLine: 'underline' },
   sortFilterBtn:         { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 7, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface, ...raised(isDark) },
   sortFilterBtnText:     { fontSize: 12, color: c.textSub, fontWeight: '600' },
   filterBadge:           { width: 16, height: 16, borderRadius: 8, backgroundColor: c.text, alignItems: 'center', justifyContent: 'center' },
@@ -3779,8 +3879,6 @@ function createStyles(c: ThemeColors, compact = false, isDark = false) { return 
   emptySub:              { fontSize: 14, color: c.textSub, textAlign: 'center', lineHeight: 21 },
 
   // Flat sort — location mini-tag shown before each item in All view
-  locationTag:           { flexDirection: 'row', alignItems: 'center', gap: 3, paddingTop: 2, paddingBottom: 1 },
-  locationTagText:       { fontSize: 9, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.6, color: c.textMuted },
   flatListNote:          { fontSize: 10, fontWeight: '600', letterSpacing: 0.5, textTransform: 'uppercase', paddingTop: 10, paddingBottom: 4 },
 
   // Location section (All tab tree — level 1)
@@ -3812,21 +3910,22 @@ function createStyles(c: ThemeColors, compact = false, isDark = false) { return 
   categoryHeaderCount:   { fontSize: 10, fontWeight: '700', fontVariant: ['tabular-nums'] },
 
   // Item cards
-  itemWrapMargin:        { height: compact ? 4 : 8 },
-  itemCard:              { backgroundColor: c.surface, borderRadius: compact ? 12 : 16, borderWidth: 0.5, borderColor: c.border, shadowColor: '#000', shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.16, shadowRadius: 14, elevation: 6 },
+  itemWrapMargin:        { height: 8 },
+  itemCard:              { backgroundColor: c.surface, borderRadius: 16, borderWidth: 0.5, borderColor: c.border, shadowColor: '#000', shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.16, shadowRadius: 14, elevation: 6 },
   itemCardExpanded:      { borderColor: c.borderStrong },
-  itemMain:              { flexDirection: 'row', alignItems: 'center', padding: compact ? 10 : 14, gap: compact ? 8 : 12 },
+  itemMain:              { flexDirection: 'row', alignItems: 'center', padding: compact ? 10 : 14, gap: 12 },
   itemInfo:              { flex: 1 },
   itemBrand:             { fontSize: compact ? 8 : 10, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', color: c.textMuted, marginBottom: compact ? 1 : 2 },
-  itemName:              { fontSize: compact ? 13 : 16, fontWeight: '600', color: c.text },
+  itemName:              { fontSize: 15, lineHeight: 20, fontWeight: '600', color: c.text },
   batchInline:           { fontSize: compact ? 9 : 11, fontWeight: '400', color: c.textMuted },
-  itemQty:               { fontSize: compact ? 9 : 11, color: c.textSub, marginTop: compact ? 1 : 3 },
+  itemQty:               { fontSize: 12, lineHeight: 16, color: c.textSub },
   itemRight:             { alignItems: 'flex-end', gap: compact ? 2 : 4, flexShrink: 0 },
-  badge:                 { paddingHorizontal: compact ? 7 : 10, paddingVertical: compact ? 3 : 5, borderRadius: 999 },
-  badgeText:             { fontSize: compact ? 10 : 12, fontWeight: '500' },
+  badge:                 { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
+  badgeText:             { fontSize: 12, fontWeight: '500' },
 
   // Item expanded
-  itemDetail:            { paddingHorizontal: 14, paddingBottom: 14, borderTopWidth: 0.5, borderTopColor: c.border, gap: 10, paddingTop: 12 },
+  itemDetail:            { paddingHorizontal: 10, paddingBottom: 10, gap: 8 },
+  itemAction:            { flexGrow: 1, flexShrink: 1, minHeight: 44, paddingHorizontal: 6, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
 
   // Good Bot CTA
   goodBotBtn:            { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.btnPrimary, paddingVertical: 11, paddingHorizontal: 16, borderRadius: 30, shadowColor: '#000000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: isDark ? 0.12 : 0.18, shadowRadius: 6, elevation: 4, ...raisedGreen(isDark) },

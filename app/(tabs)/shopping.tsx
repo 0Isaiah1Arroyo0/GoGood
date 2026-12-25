@@ -4,13 +4,12 @@ import EdgeFade from '@/components/edge-fade';
 import { useTabBarSpace } from '@/components/tab-bar-space';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  Animated, Alert, Share, TextInput, LayoutAnimation,
+  Animated, Alert, AppState, Linking, Share, TextInput, LayoutAnimation,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
-import * as WebBrowser from 'expo-web-browser';
 import * as Sharing from 'expo-sharing';
 import { captureRef } from 'react-native-view-shot';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -173,7 +172,7 @@ export default function ShoppingScreen() {
   // page is showing. No bottom sheet / pass-through backdrop over the list.
   const [shareView, setShareView] = useState<null | 'menu' | 'image' | 'text' | 'order' | 'store'>(null);
   const [orderStore, setOrderStore] = useState<string | null>(null);
-  const [orderedIds, setOrderedIds] = useState<Set<string>>(new Set()); // items already looked up at the chosen store
+  const [orderedIds, setOrderedIds] = useState<Set<string>>(new Set()); // items the user said they added to the chosen store's cart
   const router = useRouter();
   const [capturing, setCapturing] = useState(false);
   const previewRef       = useRef<View>(null);
@@ -323,19 +322,43 @@ export default function ShoppingScreen() {
     else setItems(await removeShoppingItem(id));
   };
 
-  // Order: open the item in the chosen store's search, in a browser over the app,
-  // so it can be added to that store's cart. Marked as done here once opened.
+  // Order: open the item in the chosen store's search, in the store's app or Safari.
+  // (A browser sheet over the app cut off store cookie pop-ups, and kept its own cart
+  // apart from the one in Safari.) We can't see the store's cart, so ask on return.
+  const awayRef = useRef<{ item: ShoppingItem; store: string; left: boolean } | null>(null);
   const orderItem = async (item: ShoppingItem) => {
     const store = STORES.find(st => st.key === orderStore);
     if (!store) return;
-    setOrderedIds(prev => new Set(prev).add(item.id));
+    awayRef.current = { item, store: store.name, left: false };
     try {
-      await WebBrowser.openBrowserAsync(store.search(encodeURIComponent(item.name)), {
-        presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET,
-        controlsColor: colors.btnPrimary,
-      });
-    } catch {}
+      await Linking.openURL(store.search(encodeURIComponent(item.name)));
+    } catch {
+      awayRef.current = null;
+      showAlert(`Couldn't open ${store.name}`, 'Check your internet connection and try again.');
+    }
   };
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sub = AppState.addEventListener('change', state => {
+      const away = awayRef.current;
+      if (!away) return;
+      if (state === 'background') { away.left = true; return; }
+      if (state !== 'active' || !away.left) return;
+      awayRef.current = null;
+      const { item, store } = away;
+      const mark = (added: boolean) => setOrderedIds(prev => {
+        const next = new Set(prev);
+        if (added) next.add(item.id); else next.delete(item.id);
+        return next;
+      });
+      timer = setTimeout(() => showAlert(`Did you add ${item.name} to your ${store} cart?`, undefined, [
+        { text: 'Yes, I added it', icon: 'checkmark', onPress: () => mark(true) },
+        { text: 'Not yet', style: 'cancel', onPress: () => mark(false) },
+      ]), 350);
+    });
+    return () => { sub.remove(); clearTimeout(timer); };
+  }, []);
 
   const changeSort = (mode: SortMode) => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -947,10 +970,10 @@ export default function ShoppingScreen() {
             : 'Share your list'}
         </Text>
         {shareView === 'order' && (
-          <Text style={styles.sheetSub}>Pick a store. Each item opens in its search so you can add it to your cart.</Text>
+          <Text style={styles.sheetSub}>Pick a store. Each item opens in the store&apos;s app or website so you can add it to your cart.</Text>
         )}
         {shareView === 'store' && (
-          <Text style={styles.sheetSub}>Tap an item to find it and add it to your cart.</Text>
+          <Text style={styles.sheetSub}>Tap an item to find it, add it to your cart, then come back here.</Text>
         )}
 
         <ScrollView showsVerticalScrollIndicator={false} style={{ flexGrow: 0 }}>

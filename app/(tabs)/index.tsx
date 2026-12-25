@@ -3920,8 +3920,8 @@ function createStyles(c: ThemeColors, compact = false, isDark = false) { return 
   batchInline:           { fontSize: compact ? 9 : 11, fontWeight: '400', color: c.textMuted },
   itemQty:               { fontSize: 12, lineHeight: 16, color: c.textSub },
   itemRight:             { alignItems: 'flex-end', gap: compact ? 2 : 4, flexShrink: 0 },
-  badge:                 { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
-  badgeText:             { fontSize: 12, fontWeight: '500' },
+  badge:                 { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  badgeText:             { fontSize: 11, fontWeight: '500' },
 
   // Item expanded
   itemDetail:            { paddingHorizontal: 10, paddingBottom: 10, gap: 8 },

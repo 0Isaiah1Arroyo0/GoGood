@@ -60,8 +60,6 @@ const ICONS: [RegExp, keyof typeof Ionicons.glyphMap][] = [
 ];
 const iconFor = (b: DialogButton) => b.icon ?? ICONS.find(([re]) => re.test(b.text ?? ''))?.[1];
 
-const DANGER = '#E0574A';
-
 export function DialogHost() {
   const { colors: c, isDark } = useTheme();
   const id = useRef(0);
@@ -132,7 +130,7 @@ export function DialogHost() {
           {actions.map((b, i) => {
             const danger = b.style === 'destructive';
             const icon = iconFor(b);
-            const color = solo ? c.btnPrimaryText : danger ? DANGER : c.text;
+            const color = solo ? c.btnPrimaryText : danger ? c.dangerText : c.text;
             return (
               <TouchableOpacity
                 key={`${b.text}-${i}`}

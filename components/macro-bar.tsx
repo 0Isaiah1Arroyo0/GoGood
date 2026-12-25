@@ -31,7 +31,7 @@ export default function MacroBar({ macros, title, note }: {
           <View key={m.label} style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
             {i > 0 && <View style={{ width: 0.5, height: 30, backgroundColor: colors.border }} />}
             <View style={{ flex: 1, alignItems: 'center' }}>
-              <Text style={{ fontSize: 18, fontWeight: '700', color: colors.teal }}>{m.val}</Text>
+              <Text style={{ fontSize: 18, fontWeight: '700', color: colors.accentText }}>{m.val}</Text>
               <Text style={{ fontSize: 9, color: colors.textSub, textTransform: 'uppercase', letterSpacing: 0.5, marginTop: 2 }}>{m.label}</Text>
             </View>
           </View>

@@ -201,12 +201,12 @@ export default function StoreConnectionsScreen() {
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       <Text style={{ fontSize: 15, fontWeight: '700', color: colors.text }}>{info.name}</Text>
                       {isConnected && (
-                        <View style={styles.connectedBadge}><Text style={styles.connectedBadgeTxt}>Connected</Text></View>
+                        <View style={styles.connectedBadge}><Text style={[styles.connectedBadgeTxt, { color: colors.accentText }]}>Connected</Text></View>
                       )}
                     </View>
                     <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>{info.apiNote}</Text>
                     {isConnected && lastSync && (
-                      <Text style={{ fontSize: 11, color: colors.teal, marginTop: 2 }}>
+                      <Text style={{ fontSize: 11, color: colors.accentText, marginTop: 2 }}>
                         Last sync: {new Date(lastSync).toLocaleDateString()}
                       </Text>
                     )}
@@ -243,7 +243,7 @@ export default function StoreConnectionsScreen() {
                       </>
                     ) : (
                       <TouchableOpacity
-                        style={[styles.actionBtn, { backgroundColor: '#1D9E75', flex: 1, opacity: connecting ? 0.6 : 1 }]}
+                        style={[styles.actionBtn, { backgroundColor: colors.btnPrimary, flex: 1, opacity: connecting ? 0.6 : 1 }]}
                         onPress={connectKroger}
                         disabled={connecting}
                       >
@@ -274,5 +274,5 @@ const styles = StyleSheet.create({
   storeCard:  { padding: 16, borderRadius: 16, borderWidth: 1.5 },
   actionBtn:  { borderRadius: 12, paddingVertical: 10, alignItems: 'center', justifyContent: 'center' },
   connectedBadge:    { backgroundColor: 'rgba(29,158,117,0.15)', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 },
-  connectedBadgeTxt: { fontSize: 10, fontWeight: '700', color: '#1D9E75' },
+  connectedBadgeTxt: { fontSize: 10, fontWeight: '700' },
 });

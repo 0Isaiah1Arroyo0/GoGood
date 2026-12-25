@@ -696,8 +696,8 @@ export default function HouseholdScreen() {
               onPress={() => { setEditVisible(false); setTimeout(handleDelete, 350); }}
               activeOpacity={0.8}
             >
-              <Ionicons name="trash-outline" size={18} color={DANGER} />
-              <Text style={[styles.dangerText, { color: DANGER }]}>Delete household</Text>
+              <Ionicons name="trash-outline" size={18} color={colors.dangerText} />
+              <Text style={[styles.dangerText, { color: colors.dangerText }]}>Delete household</Text>
             </TouchableOpacity>
           </>
         ) : (
@@ -710,8 +710,8 @@ export default function HouseholdScreen() {
               onPress={() => { setEditVisible(false); setTimeout(handleLeave, 350); }}
               activeOpacity={0.8}
             >
-              <Ionicons name="exit-outline" size={18} color={DANGER} />
-              <Text style={[styles.dangerText, { color: DANGER }]}>Leave household</Text>
+              <Ionicons name="exit-outline" size={18} color={colors.dangerText} />
+              <Text style={[styles.dangerText, { color: colors.dangerText }]}>Leave household</Text>
             </TouchableOpacity>
           </>
         )}
@@ -723,7 +723,6 @@ export default function HouseholdScreen() {
   );
 }
 
-const DANGER = '#E0574A';
 
 const styles = StyleSheet.create({
   header: {

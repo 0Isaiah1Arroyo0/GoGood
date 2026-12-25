@@ -230,7 +230,7 @@ export function PortionDeductionSheet({
                     {isOn && rawAmt !== '' && (
                       <Text style={{
                         fontSize: 11,
-                        color: remaining <= 0 ? '#E05252' : teal,
+                        color: remaining <= 0 ? colors.dangerText : colors.accentText,
                         marginTop: 6, marginLeft: 32,
                       }}>
                         {remaining <= 0

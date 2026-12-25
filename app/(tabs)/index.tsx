@@ -326,18 +326,6 @@ const CATEGORY_ORDER = [
   'Supplements', 'Herbs & Spices', 'Leftovers', 'Other',
 ];
 
-// Line icon shown in each inventory category header
-const CATEGORY_GLYPHS: Record<string, keyof typeof MaterialCommunityIcons.glyphMap> = {
-  'Meat': 'food-steak', 'Poultry': 'food-drumstick-outline', 'Fish & Seafood': 'fish',
-  'Dairy': 'cow', 'Eggs': 'egg-fried', 'Vegetables': 'carrot', 'Fruit': 'food-apple-outline',
-  'Legumes & Beans': 'seed-outline', 'Nuts & Seeds': 'peanut-outline',
-  'Bread & Grains': 'bread-slice-outline', 'Canned & Jarred': 'food-variant', 'Baking': 'muffin',
-  'Condiments & Sauces': 'bottle-tonic-outline', 'Syrups & Sweeteners': 'beehive-outline',
-  'Drinks': 'cup-outline', 'Coffee & Tea': 'coffee-outline',
-  'Snacks & Sweets': 'cookie-outline', 'Frozen Foods': 'snowflake', 'Prepared & Deli': 'food-takeout-box-outline',
-  'Supplements': 'pill', 'Herbs & Spices': 'leaf', 'Leftovers': 'pot-steam-outline', 'Other': 'silverware-fork-knife',
-};
-
 function getDaysLeft(d: string): number {
   const today = new Date(); today.setHours(0,0,0,0);
   return Math.ceil((new Date(d).getTime() - today.getTime()) / 86400000);
@@ -370,20 +358,20 @@ function getExpiryText(days: number): string {
 }
 
 const SORT_LABELS: Record<SortBy, string> = {
-  date:        'By Date',
-  expiry:      'Expiring First',
-  expiryAsc:   'Freshest First',
+  date:        'By date',
+  expiry:      'Expiring first',
+  expiryAsc:   'Freshest first',
   alpha:       'A → Z',
   alphaDesc:   'Z → A',
-  protein:     'Most Protein',
-  proteinAsc:  'Least Protein',
-  cal:         'Most Calories',
-  calAsc:      'Least Calories',
-  qty:         'Most Quantity',
-  qtyAsc:      'Least Quantity',
-  recent:      'Recently Added',
-  oldest:      'Oldest Added',
-  category:    'By Category',
+  protein:     'Most protein',
+  proteinAsc:  'Least protein',
+  cal:         'Most calories',
+  calAsc:      'Least calories',
+  qty:         'Most quantity',
+  qtyAsc:      'Least quantity',
+  recent:      'Recently added',
+  oldest:      'Oldest added',
+  category:    'By category',
 };
 
 
@@ -1472,9 +1460,9 @@ export default function FridgeScreen() {
 
   const availableFoodCats = [...new Set(allInTab.map(i => resolveCategory(i)))].sort();
 
-  // Whether the list is rendered as flat (no category sections) — sections only exist in category sort with no filters
+  // Whether the list is shown without category sections
   const noSections = ['date', 'expiry', 'expiryAsc'].includes(sortBy)
-    || filterFoodCats.length > 0 || filterExpiry.length > 0 || filterNutrition.length > 0
+    || (hasFilters && sortBy !== 'category')
     || filtered.length === 0;
   const sectKeys = noSections
     ? []
@@ -2293,25 +2281,16 @@ export default function FridgeScreen() {
         return (
           <View key={key}>
             <TouchableOpacity
-              style={[styles.categoryHeader, locPrefix ? styles.categoryHeaderNested : undefined]}
+              style={styles.dateHeader}
               onPress={() => toggleSection(key)}
               activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: !collapsed }}
+              accessibilityLabel={`${cat}, ${group.length}`}
             >
-              <View style={[styles.categoryHeaderLine, { backgroundColor: colors.border }]} />
-              <View style={styles.categoryHeaderCenter}>
-                <MaterialCommunityIcons name={CATEGORY_GLYPHS[cat] ?? 'silverware-fork-knife'} size={14} color={colors.textMuted} />
-                <Text style={[styles.categoryHeaderText, { color: colors.textSub }]}>{cat}</Text>
-                <View style={[styles.categoryCountPill, { backgroundColor: colors.border }]}>
-                  <Text style={[styles.categoryHeaderCount, { color: colors.textSub }]}>{group.length}</Text>
-                </View>
-                <Ionicons
-                  name="chevron-down"
-                  size={12}
-                  color={colors.textMuted}
-                  style={collapsed ? styles.categoryChevronCollapsed : undefined}
-                />
-              </View>
-              <View style={[styles.categoryHeaderLine, { backgroundColor: colors.border }]} />
+              <Text style={styles.dateHeaderText}>{cat}</Text>
+              <Text style={styles.dateHeaderCount}>{group.length}</Text>
+              {collapsed && <Ionicons name="chevron-forward" size={14} color={colors.textMuted} style={{ alignSelf: 'center' }} />}
             </TouchableOpacity>
             {!collapsed && group.map(item => renderItemCard(item))}
           </View>
@@ -2338,7 +2317,7 @@ export default function FridgeScreen() {
     }
 
     // ── Flat / sorted mode ─────────────────────────────────────────
-    if (sortBy === 'expiry' || sortBy === 'expiryAsc' || hasFilters) {
+    if (noSections) {
       return <>{filtered.map(item => renderItemCard(item))}</>;
     }
 
@@ -2424,21 +2403,43 @@ export default function FridgeScreen() {
     </View>
   );
 
-  // Item count and the Sort & Filter button, under the Use first card.
+  // Under the Use first card: item count, a one-tap switch between date and category,
+  // and a small button for every other sort and the filters.
+  const filterCount = filterExpiry.length + filterFoodCats.length + filterNutrition.length;
+  const flipSort = () => {
+    Haptics.selectionAsync();
+    animateSections();
+    setExpanded(null); setSwipedId(null);
+    setSortBy(sortBy === 'date' ? 'category' : 'date');
+  };
   const renderListBar = () => (
     <View style={styles.sortBar}>
-      <Text style={styles.sortBarLabel}>
-        {filtered.length} item{filtered.length === 1 ? '' : 's'} · {sortBy === 'date' ? 'swipe left when used' : SORT_LABELS[sortBy].toLowerCase()}
+      <Text style={styles.sortBarLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+        {filtered.length} item{filtered.length === 1 ? '' : 's'} · swipe left when used
       </Text>
-      <TouchableOpacity style={styles.sortFilterBtn} onPress={() => setShowSortFilter(true)} accessibilityRole="button">
-        {hasFilters && (
+      <TouchableOpacity
+        style={styles.sortFilterBtn}
+        onPress={() => setShowSortFilter(true)}
+        accessibilityRole="button"
+        accessibilityLabel={`More sorting and filters${filterCount ? `, ${filterCount} on` : ''}`}
+        hitSlop={{ top: 4, bottom: 4, left: 4, right: 2 }}
+      >
+        <Ionicons name="options-outline" size={16} color={filterCount ? colors.accentText : colors.textSub} />
+        {filterCount > 0 && (
           <View style={styles.filterBadge}>
-            <Text style={styles.filterBadgeText}>
-              {filterExpiry.length + filterFoodCats.length + filterNutrition.length}
-            </Text>
+            <Text style={styles.filterBadgeText}>{filterCount}</Text>
           </View>
         )}
-        <Text style={styles.sortFilterBtnText}>sort & filter</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={styles.sortFilterBtn}
+        onPress={flipSort}
+        accessibilityRole="button"
+        accessibilityLabel={`Sorted: ${SORT_LABELS[sortBy]}. Tap to sort ${sortBy === 'date' ? 'by category' : 'by date'}.`}
+        hitSlop={{ top: 4, bottom: 4, left: 2, right: 4 }}
+      >
+        <Text style={styles.sortFilterBtnText}>{SORT_LABELS[sortBy]}</Text>
+        <Ionicons name="swap-vertical" size={14} color={colors.textSub} />
       </TouchableOpacity>
     </View>
   );
@@ -3036,7 +3037,7 @@ export default function FridgeScreen() {
             </View>
             {noSections && (
               <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: -4, marginBottom: 8 }}>
-                Sort by category with no filters to use these.
+                Sort by category to use these.
               </Text>
             )}
 
@@ -3371,7 +3372,7 @@ function createStyles(c: ThemeColors, compact = false, isDark = false) { return 
 
 
   // Sort bar
-  sortBar:               { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingTop: 2, paddingBottom: 6 },
+  sortBar:               { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, paddingTop: 2, paddingBottom: 6 },
   sortBarLabel:          { flex: 1, fontSize: 13, color: c.textSub },
   useFirst:              { marginBottom: 14, paddingTop: 12, paddingHorizontal: 10, paddingBottom: 10, borderRadius: 20, borderWidth: 1, borderColor: isDark ? 'rgba(224,169,74,0.28)' : '#ECD9A3', backgroundColor: isDark ? 'rgba(224,169,74,0.14)' : '#FFF3D1' },
   useFirstHead:          { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, paddingHorizontal: 4, marginBottom: 8 },
@@ -3386,7 +3387,7 @@ function createStyles(c: ThemeColors, compact = false, isDark = false) { return 
   undoText:              { flex: 1, fontSize: 14, color: c.btnPrimaryText },
   undoBtn:               { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
   undoBtnText:           { fontSize: 14, fontWeight: '700', color: c.btnPrimaryText, textDecorationLine: 'underline' },
-  sortFilterBtn:         { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 7, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface, ...raised(isDark) },
+  sortFilterBtn:         { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 36, minWidth: 36, paddingHorizontal: 9, justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface, ...raised(isDark) },
   sortFilterBtnText:     { fontSize: 12, color: c.textSub, fontWeight: '600' },
   filterBadge:           { width: 16, height: 16, borderRadius: 8, backgroundColor: c.text, alignItems: 'center', justifyContent: 'center' },
   filterBadgeText:       { fontSize: 9, color: c.bg, fontWeight: '700' },
@@ -3428,14 +3429,6 @@ function createStyles(c: ThemeColors, compact = false, isDark = false) { return 
   locationContent:       { paddingLeft: 10 },
 
   // Category header (level 2 in All, level 1 in individual tabs)
-  categoryHeader:        { flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 20, paddingBottom: 10 },
-  categoryHeaderNested:  { paddingTop: 14, paddingBottom: 8 },
-  categoryHeaderCenter:  { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
-  categoryHeaderText:    { fontSize: 10, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1.2 },
-  categoryHeaderLine:    { flex: 1, height: 0.5 },
-  categoryChevronCollapsed: { transform: [{ rotate: '-90deg' }] },
-  categoryCountPill:     { minWidth: 18, height: 16, paddingHorizontal: 5, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  categoryHeaderCount:   { fontSize: 10, fontWeight: '700', fontVariant: ['tabular-nums'] },
 
   // Item cards
   itemWrapMargin:        { height: 8 },

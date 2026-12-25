@@ -119,55 +119,82 @@ export function addedMessage(total: number, dupes: number): { title: string; bod
   };
 }
 
+// Changes to the list on this phone run one after another, so adding or checking off
+// several things quickly can't save over each other.
+let lastChange: Promise<unknown> = Promise.resolve();
+function inOrder<T>(change: () => Promise<T>): Promise<T> {
+  const run = lastChange.then(change, change);
+  lastChange = run.catch(() => {});
+  return run;
+}
+
 export async function addToShoppingList(
   newItems: Omit<ShoppingItem, 'id' | 'addedAt' | 'checked'>[],
 ): Promise<ShoppingItem[]> {
-  newItems = newItems.map(toBuyable);
-  const existing = await loadShoppingList();
-  const now = Date.now();
-  const merged = [...existing];
-  for (let i = 0; i < newItems.length; i++) {
-    const item = newItems[i];
-    const alreadyExists = merged.some(
-      e => e.name.toLowerCase() === item.name.toLowerCase() && !e.checked,
-    );
-    if (!alreadyExists) {
-      merged.push({ ...item, id: `${now}-${i}`, addedAt: now, checked: false });
+  return inOrder(async () => {
+    newItems = newItems.map(toBuyable);
+    const existing = await loadShoppingList();
+    const now = Date.now();
+    const merged = [...existing];
+    for (let i = 0; i < newItems.length; i++) {
+      const item = newItems[i];
+      const alreadyExists = merged.some(
+        e => e.name.toLowerCase() === item.name.toLowerCase() && !e.checked,
+      );
+      if (!alreadyExists) {
+        merged.push({ ...item, id: `${now}-${i}`, addedAt: now, checked: false });
+      }
     }
-  }
-  await persistShoppingList(merged);
-  return merged;
+    await persistShoppingList(merged);
+    return merged;
+  });
 }
 
 export async function toggleShoppingItem(id: string): Promise<ShoppingItem[]> {
-  const items = await loadShoppingList();
-  const updated = items.map(i => (i.id === id ? { ...i, checked: !i.checked } : i));
-  await persistShoppingList(updated);
-  return updated;
+  return inOrder(async () => {
+    const items = await loadShoppingList();
+    const updated = items.map(i => (i.id === id ? { ...i, checked: !i.checked } : i));
+    await persistShoppingList(updated);
+    return updated;
+  });
 }
 
 export async function updateShoppingItem(
   id: string,
   updates: { name?: string; quantity?: string; unit?: string },
 ): Promise<ShoppingItem[]> {
-  const items = await loadShoppingList();
-  const updated = items.map(i => (i.id === id ? { ...i, ...updates } : i));
-  await persistShoppingList(updated);
-  return updated;
+  return inOrder(async () => {
+    const items = await loadShoppingList();
+    const updated = items.map(i => (i.id === id ? { ...i, ...updates } : i));
+    await persistShoppingList(updated);
+    return updated;
+  });
 }
 
 export async function removeCheckedItems(): Promise<ShoppingItem[]> {
-  const items = await loadShoppingList();
-  const updated = items.filter(i => !i.checked);
-  await persistShoppingList(updated);
-  return updated;
+  return inOrder(async () => {
+    const items = await loadShoppingList();
+    const updated = items.filter(i => !i.checked);
+    await persistShoppingList(updated);
+    return updated;
+  });
 }
 
 export async function removeShoppingItem(id: string): Promise<ShoppingItem[]> {
-  const items = await loadShoppingList();
-  const updated = items.filter(i => i.id !== id);
-  await persistShoppingList(updated);
-  return updated;
+  return inOrder(async () => {
+    const items = await loadShoppingList();
+    const updated = items.filter(i => i.id !== id);
+    await persistShoppingList(updated);
+    return updated;
+  });
+}
+
+export async function removeShoppingItems(ids: string[]): Promise<ShoppingItem[]> {
+  return inOrder(async () => {
+    const updated = (await loadShoppingList()).filter(i => !ids.includes(i.id));
+    await persistShoppingList(updated);
+    return updated;
+  });
 }
 
 // ─── Household (Supabase) ─────────────────────────────────────────────────────
@@ -187,12 +214,50 @@ function rowToItem(row: Record<string, any>): ShoppingItem {
 }
 
 export async function loadHouseholdShoppingList(householdId: string): Promise<ShoppingItem[]> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('household_shopping_list')
     .select('*')
     .eq('household_id', householdId)
     .order('added_at', { ascending: true });
-  return (data ?? []).map(rowToItem);
+  // Without this, no internet looked the same as an empty list
+  if (error) throw new Error(error.message);
+  const list = (data ?? []).map(rowToItem);
+
+  // Finish taking off anything that was put away when the connection dropped
+  const waiting = await loadPutAwayIds();
+  if (waiting.length === 0) return list;
+  const left = list.filter(i => waiting.includes(i.id)).map(i => i.id);
+  if (left.length > 0) {
+    await supabase.from('household_shopping_list').delete().eq('household_id', householdId).in('id', left);
+  } else {
+    await AsyncStorage.removeItem(PUT_AWAY_KEY);
+  }
+  return list.filter(i => !left.includes(i.id));
+}
+
+// Items already put away in the inventory that couldn't be taken off the shared list yet
+export const PUT_AWAY_KEY = 'gogood_put_away_ids';
+
+async function loadPutAwayIds(): Promise<string[]> {
+  try { return JSON.parse(await AsyncStorage.getItem(PUT_AWAY_KEY) ?? '[]'); } catch { return []; }
+}
+
+/** Take put-away items off the shared list. Returns the ones this phone took off; any
+ *  missing from the result were already put away by someone else in the household. */
+export async function takeOffHouseholdList(householdId: string, ids: string[]): Promise<string[]> {
+  const { data, error } = await supabase
+    .from('household_shopping_list')
+    .delete()
+    .eq('household_id', householdId)
+    .in('id', ids)
+    .select('id');
+  if (error) {
+    // The food is already saved, so remember these and take them off next time
+    const waiting = await loadPutAwayIds();
+    await AsyncStorage.setItem(PUT_AWAY_KEY, JSON.stringify([...new Set([...waiting, ...ids])]));
+    return ids;
+  }
+  return (data ?? []).map((r: any) => r.id);
 }
 
 export async function addToHouseholdShoppingList(

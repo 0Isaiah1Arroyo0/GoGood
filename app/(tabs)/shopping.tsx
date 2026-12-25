@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { SHOW_STORE_ACCOUNTS } from '@/constants/features';
 import EdgeFade from '@/components/edge-fade';
 import { useTabBarSpace } from '@/components/tab-bar-space';
@@ -15,9 +16,32 @@ import { captureRef } from 'react-native-view-shot';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTheme, type ThemeColors } from '../context/theme';
 import { useAppDrawer } from '../components/AppDrawer';
-import HeaderAddButton from '@/components/header-add-button';
 import { HOUSEHOLD_KEY } from '../lib/household';
 import { supabase } from '../lib/supabase';
+
+import {
+  type ShoppingItem,
+  loadShoppingList, toggleShoppingItem,
+  removeCheckedItems, persistShoppingList, addToShoppingList, restorePersonalShoppingList, alreadyOnList,
+  loadHouseholdShoppingList, addToHouseholdShoppingList,
+  toggleHouseholdShoppingItem, removeHouseholdCheckedItems,
+  clearHouseholdShoppingList, subscribeToHouseholdShoppingList,
+  updateShoppingItem, updateHouseholdShoppingItem,
+  removeShoppingItem, removeHouseholdShoppingItem,
+  removeShoppingItems, takeOffHouseholdList,
+} from '../lib/shopping-list';
+import { aisleFor, AISLES, parseQuickAdd, UNIT_CHOICES, unitWarning } from '../lib/shopping-helpers';
+import { FREE_ITEM_LIMIT, loadInventory, saveToInventory, takeBackFromInventory } from '../lib/save-to-inventory';
+import { guessDate, guessLocation, haveNote, isFood, sameFood, toInventoryItem } from '../lib/inventory-match';
+import { friendlyDate, fromISODate, type Location } from '../lib/add-helpers';
+import type { SyncItem } from '../lib/sync';
+import { useAuth } from '../context/auth';
+import { useSubscription } from '../context/subscription';
+import DateQuickPick from '@/components/date-quick-pick';
+
+import { raised, raisedGreen } from '@/components/raised';
+import BottomSheet from '@/components/bottom-sheet';
+import { showAlert } from '@/components/dialog';
 
 // The household this account is really in, according to the server. The id
 // saved on the phone can go stale (household deleted or re-created), and then
@@ -35,23 +59,16 @@ async function confirmHouseholdId(saved: string | null): Promise<string | null |
   }
   return real;
 }
-import {
-  type ShoppingItem,
-  loadShoppingList, toggleShoppingItem,
-  removeCheckedItems, persistShoppingList, addToShoppingList, restorePersonalShoppingList, alreadyOnList,
-  loadHouseholdShoppingList, addToHouseholdShoppingList,
-  toggleHouseholdShoppingItem, removeHouseholdCheckedItems,
-  clearHouseholdShoppingList, subscribeToHouseholdShoppingList,
-  updateShoppingItem, updateHouseholdShoppingItem,
-  removeShoppingItem, removeHouseholdShoppingItem,
-} from '../lib/shopping-list';
-import { aisleFor, AISLES, UNIT_CHOICES, unitWarning } from '../lib/shopping-helpers';
 
 type SortMode = 'aisle' | 'recipe' | 'alpha';
 const SORT_KEY = 'gogood_shopping_sort';
-import { raised, raisedGreen } from '@/components/raised';
-import BottomSheet from '@/components/bottom-sheet';
-import { showAlert } from '@/components/dialog';
+const SORTS: SortMode[] = ['aisle', 'recipe', 'alpha'];
+const SORT_LABEL: Record<SortMode, string> = { aisle: 'By aisle', recipe: 'By recipe', alpha: 'A–Z' };
+
+// Where something goes when it's put away. 'skip' = leave it out of the inventory.
+type Spot = Location | 'skip';
+const SPOTS: Spot[] = ['fridge', 'freezer', 'pantry', 'skip'];
+const SPOT_LABEL: Record<Spot, string> = { fridge: 'Fridge', freezer: 'Freezer', pantry: 'Pantry', skip: "Don't add" };
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -69,10 +86,29 @@ const STORES: { key: string; name: string; sub: string; search: (q: string) => s
 ];
 
 
+const EVERYTHING_ELSE = 'Everything else';
+
+// "1 bunch", "2 lbs"; a plain count is just the number
+const ONE: Record<string, string> = { bunches: 'bunch', boxes: 'box', loaves: 'loaf' };
+function amountText(item: ShoppingItem): string {
+  if (!item.quantity) return '';
+  const unit = item.unit ?? '';
+  if (!unit || /^(count|ct)$/i.test(unit)) return item.quantity;
+  return `${item.quantity} ${item.quantity === '1' ? ONE[unit] ?? unit.replace(/s$/, '') : unit}`;
+}
+
+/** "Dec 30", with the year once it's not this one. */
+function shortDate(iso: string): string {
+  const d = fromISODate(iso);
+  if (!d) return iso;
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
+}
+
 function groupByRecipe(items: ShoppingItem[]): Map<string, ShoppingItem[]> {
   const map = new Map<string, ShoppingItem[]>();
   for (const item of items) {
-    const key = item.recipeName || 'Other';
+    const key = item.recipeName || EVERYTHING_ELSE;
     const group = map.get(key) ?? [];
     group.push(item);
     map.set(key, group);
@@ -111,11 +147,27 @@ export default function ShoppingScreen() {
   const [newQty, setNewQty]           = useState('');
   const [newUnit, setNewUnit]         = useState('');
   const [nameError, setNameError]     = useState(false);
-  // First tap on Add with no quantity/unit shows a gentle reminder; the second adds anyway
-  const [nudge, setNudge]             = useState(false);
   const [editingId, setEditingId]     = useState<string | null>(null);
   const [sortMode, setSortMode]       = useState<SortMode>('aisle');
   const [recentNames, setRecentNames] = useState<string[]>([]); // recently used-up items, as suggestions
+  const [inventory, setInventory]     = useState<SyncItem[]>([]); // food at home, for the "You have" notes
+  const [loadState, setLoadState]     = useState<'loading' | 'ok' | 'failed'>('loading');
+
+  // Quick add
+  const [quickText, setQuickText] = useState('');
+  const [quickNote, setQuickNote] = useState('');
+  const quickRef = useRef<TextInput>(null);
+
+  // Put away: choices made in the sheet, by shopping item id. Anything not here uses the guess.
+  const [awayOpen, setAwayOpen]     = useState(false);
+  const [awaySpot, setAwaySpot]     = useState<Record<string, Spot>>({});
+  const [awayDate, setAwayDate]     = useState<Record<string, string>>({});
+  const [awayDateOpen, setAwayDateOpen] = useState<string | null>(null);
+  const [putting, setPutting]       = useState(false);
+  const puttingRef = useRef(false); // set right away, so a double tap can't save twice
+  const [toast, setToast]           = useState<{ text: string; link: boolean } | null>(null);
+  const { user } = useAuth();
+  const { isPremium, isHouseholdJoiner, showPaywall } = useSubscription();
 
   // Share — a single full-screen, opaque flow. `null` closed; otherwise which
   // page is showing. No bottom sheet / pass-through backdrop over the list.
@@ -153,17 +205,18 @@ export default function ShoppingScreen() {
       for (const e of (raw ? JSON.parse(raw) : []) as { name?: string }[]) {
         const n = (e.name ?? '').trim();
         if (n && !seen.has(n.toLowerCase())) { seen.add(n.toLowerCase()); names.push(n); }
-        if (names.length >= 12) break;
+        if (names.length >= 40) break;
       }
       setRecentNames(names);
     }).catch(() => {});
+    loadInventory().then(setInventory).catch(() => {});
     AsyncStorage.getItem(HOUSEHOLD_KEY).then(async savedId => {
       const checked = await confirmHouseholdId(savedId).catch(() => undefined);
       const hhId = checked === undefined ? savedId : checked;
       setHouseholdId(hhId);
       // Bring back the list saved to the account (after a fresh sign-in)
       await restorePersonalShoppingList().catch(() => {});
-      if (!hhId) { setItems(await loadShoppingList()); return; }
+      if (!hhId) { setItems(await loadShoppingList()); setLoadState('ok'); return; }
       // In a household the list is shared. Anything on this phone's own list (from
       // before joining, or added somewhere that saved it locally) moves onto it.
       const personal = (await loadShoppingList()).filter(i => !i.checked);
@@ -176,9 +229,21 @@ export default function ShoppingScreen() {
           // Couldn't reach the shared list; keep them on the phone and try next time.
         }
       }
-      setItems(await loadHouseholdShoppingList(hhId));
+      try {
+        setItems(await loadHouseholdShoppingList(hhId));
+        setLoadState('ok');
+      } catch {
+        setLoadState('failed'); // no connection: keep showing what's here
+      }
     });
   }, []));
+
+  // The "added to Inventory" message goes away by itself
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   // ── Household realtime subscription ──────────────────────────────────────
 
@@ -195,29 +260,25 @@ export default function ShoppingScreen() {
 
   // ── Add ───────────────────────────────────────────────────────────────────
 
-  const openAdd = (name = '') => {
-    setEditingId(null);
-    setNewName(name); setNewQty(''); setNewUnit(''); setNameError(false); setNudge(false);
-    setAddVisible(true);
-  };
-
   const openEdit = (item: ShoppingItem) => {
     setEditingId(item.id);
     setNewName(item.name); setNewQty(item.quantity ?? ''); setNewUnit(item.unit ?? '');
-    setNameError(false); setNudge(false);
+    setNameError(false);
     setAddVisible(true);
   };
 
-  const addItems = async (newItems: { name: string; quantity?: string; unit?: string }[]): Promise<boolean> => {
+  /** Adds one item. Says "already on your list" next to the field instead of a pop-up. */
+  const addItem = async (item: { name: string; quantity?: string; unit?: string }): Promise<boolean> => {
+    setQuickNote('');
     try {
-      const dupes = await alreadyOnList(householdId, newItems).catch(() => new Set<string>());
-      if (dupes.size === newItems.length) {
-        showAlert('Already on your list', newItems.length === 1 ? `${newItems[0].name} is already on your shopping list.` : 'These are already on your shopping list.');
+      const dupes = await alreadyOnList(householdId, [item]).catch(() => new Set<string>());
+      if (dupes.size > 0) {
+        setQuickNote(`${item.name} is already on your list`);
         return true;
       }
       const next = householdId
-        ? await addToHouseholdShoppingList(householdId, newItems)
-        : await addToShoppingList(newItems);
+        ? await addToHouseholdShoppingList(householdId, [item])
+        : await addToShoppingList([item]);
       LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       setItems(next);
       return true;
@@ -226,6 +287,16 @@ export default function ShoppingScreen() {
       showAlert("Couldn't add that", 'Check your internet connection and try again.');
       return false;
     }
+  };
+
+  // Clears the field right away so the next item can be typed while this one saves
+  const handleQuickAdd = async () => {
+    const typed = quickText;
+    const item = parseQuickAdd(typed);
+    quickRef.current?.focus();
+    if (!item.name) return;
+    setQuickText('');
+    if (!(await addItem(item))) setQuickText(now => now || typed);
   };
 
   const handleAdd = async () => {
@@ -239,10 +310,7 @@ export default function ShoppingScreen() {
       if (householdId) await updateHouseholdShoppingItem(householdId, editingId, updates);
       else setItems(await updateShoppingItem(editingId, updates));
       setAddVisible(false);
-      return;
     }
-    if (((!quantity || !unit) || unitWarning(name, unit)) && !nudge) { setNudge(true); return; }
-    if (await addItems([{ name, quantity: quantity || undefined, unit: unit || undefined }])) setAddVisible(false);
   };
 
   const handleDelete = async () => {
@@ -274,6 +342,8 @@ export default function ShoppingScreen() {
     setSortMode(mode);
     AsyncStorage.setItem(SORT_KEY, mode).catch(() => {});
   };
+
+  const nextSort = () => changeSort(SORTS[(SORTS.indexOf(sortMode) + 1) % SORTS.length]);
 
   const qtyStep = (delta: number) => {
     const n = parseFloat(newQty) || 0;
@@ -324,6 +394,97 @@ export default function ShoppingScreen() {
     }
   };
 
+  // ── Put away ─────────────────────────────────────────────────────────────
+
+  const spotFor = (item: ShoppingItem): Spot => awaySpot[item.id] ?? (isFood(item.name) ? guessLocation(item.name) : 'skip');
+  // Moving something changes its estimated date, unless a date was picked
+  const dateFor = (item: ShoppingItem, spot: Location) => awayDate[item.id] ?? guessDate(item.name, spot);
+
+  const openPutAway = () => {
+    setAwaySpot({}); setAwayDate({}); setAwayDateOpen(null);
+    setAwayOpen(true);
+  };
+
+  const nextSpot = (item: ShoppingItem) => {
+    const next = SPOTS[(SPOTS.indexOf(spotFor(item)) + 1) % SPOTS.length];
+    setAwaySpot(prev => ({ ...prev, [item.id]: next }));
+    if (next === 'skip') setAwayDateOpen(open => (open === item.id ? null : open));
+  };
+
+  // Inventory first, then the shopping list, so nothing is lost if a step fails.
+  const putAway = async () => {
+    if (puttingRef.current) return;
+    puttingRef.current = true;
+    setPutting(true);
+    try {
+      // Someone else in the household may have put some of these away already
+      let onList: ShoppingItem[];
+      try {
+        onList = householdId
+          ? await Promise.race([
+              loadHouseholdShoppingList(householdId),
+              new Promise<never>((_, fail) => setTimeout(() => fail(new Error('Too slow')), 8000)), // weak signal
+            ])
+          : await loadShoppingList();
+      } catch {
+        showAlert("Couldn't put these away", 'Your household shares this list, so this needs the internet. Nothing changed. Try again when you have a connection.');
+        return;
+      }
+      const still = new Set(onList.map(i => i.id));
+      const batch = items.filter(i => i.checked && still.has(i.id));
+      if (batch.length === 0) {
+        setItems(onList); setAwayOpen(false);
+        setToast({ text: 'Someone already put these away', link: true });
+        return;
+      }
+
+      const food = batch.flatMap(item => {
+        const spot = spotFor(item);
+        return spot === 'skip' ? [] : [{ listId: item.id, saved: toInventoryItem(item, spot, dateFor(item, spot)) }];
+      });
+
+      if (food.length > 0 && !isPremium && !isHouseholdJoiner && (await loadInventory()).length + food.length > FREE_ITEM_LIMIT) {
+        setAwayOpen(false);
+        setTimeout(() => showPaywall(), 400); // once the sheet has slid away
+        return;
+      }
+
+      let saved: SyncItem[] = [];
+      try {
+        if (food.length > 0) saved = await saveToInventory(food.map(f => f.saved), user?.id);
+      } catch {
+        showAlert("Couldn't put these away", 'Nothing was added and your shopping list is the same. Please try again.');
+        return;
+      }
+
+      const ids = batch.map(i => i.id);
+      let added = saved.length;
+      if (householdId) {
+        // Both phones saving at the same moment: only the one that takes an item off the list keeps it
+        const mine = new Set(await takeOffHouseholdList(householdId, ids));
+        const theirs = saved.filter((_, n) => !mine.has(food[n].listId)).map(i => i.id);
+        await takeBackFromInventory(theirs, user?.id);
+        added -= theirs.length;
+      } else {
+        await removeShoppingItems(ids);
+      }
+
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      setItems(prev => prev.filter(i => !ids.includes(i.id)));
+      setInventory(await loadInventory());
+      setAwayOpen(false);
+      setToast(added > 0 ? { text: `${added} added to Inventory`, link: true }
+        : saved.length > 0 ? { text: 'Someone already put these away', link: true }
+        : { text: 'Cleared from your list', link: false });
+    } catch (e) {
+      console.warn('[shopping] put away failed', e);
+      showAlert('Something went wrong', 'Check your Inventory and shopping list before trying again.');
+    } finally {
+      puttingRef.current = false;
+      setPutting(false);
+    }
+  };
+
   const handleClearChecked = async () => {
     const count = items.filter(i => i.checked).length;
     if (!count) return;
@@ -336,7 +497,7 @@ export default function ShoppingScreen() {
           text: 'Remove', style: 'destructive', onPress: async () => {
             if (householdId) {
               await removeHouseholdCheckedItems(householdId);
-              setItems(await loadHouseholdShoppingList(householdId));
+              setItems(await loadHouseholdShoppingList(householdId).catch(() => items));
             } else {
               setItems(await removeCheckedItems());
             }
@@ -369,15 +530,28 @@ export default function ShoppingScreen() {
   const checked      = items.filter(i => i.checked);
   const byName = (a: ShoppingItem, b: ShoppingItem) => a.name.localeCompare(b.name);
   const sections: [string, ShoppingItem[]][] = sortMode === 'alpha'
-    ? [['All items', [...unchecked].sort(byName)]]
+    ? [['A to Z', [...unchecked].sort(byName)]]
     : sortMode === 'recipe'
-      ? [...groupByRecipe(unchecked).entries()].sort(([a], [b]) => (a === 'Other' ? 1 : b === 'Other' ? -1 : 0))
+      ? [...groupByRecipe(unchecked).entries()].sort(([a], [b]) => (a === EVERYTHING_ELSE ? 1 : b === EVERYTHING_ELSE ? -1 : 0))
       : AISLES
           .map(aisle => [aisle, unchecked.filter(i => aisleFor(i.name) === aisle).sort(byName)] as [string, ShoppingItem[]])
           .filter(([, list]) => list.length > 0);
-  const onList = new Set(unchecked.map(i => i.name.toLowerCase()));
-  const suggestions = recentNames.filter(n => !onList.has(n.toLowerCase())).slice(0, 8);
+  // Up to 3 things used up lately that aren't on the list or still at home
+  const suggestions = useMemo(() => {
+    const out: string[] = [];
+    for (const n of recentNames) {
+      if (out.length === 3) break;
+      if (out.some(o => sameFood(o, n)) || items.some(i => sameFood(i.name, n)) || inventory.some(i => sameFood(i.baseName || i.name, n))) continue;
+      out.push(n);
+    }
+    return out;
+  }, [recentNames, items, inventory]);
+  const notes = useMemo(() => new Map(items.map(i => {
+    const have = haveNote(i.name, inventory);
+    return [i.id, have ? { text: have, have: true } : i.recipeName ? { text: `For ${i.recipeName}`, have: false } : null] as const;
+  })), [items, inventory]);
   const checkedCount = checked.length;
+  const awayFood = awayOpen ? checked.filter(i => spotFor(i) !== 'skip').length : 0;
 
   // Card preview — cap at 12 items to fit the card
   const CARD_MAX    = 12;
@@ -416,9 +590,13 @@ export default function ShoppingScreen() {
 
   // ── Render ────────────────────────────────────────────────────────────────
 
-  const renderRow = (item: ShoppingItem, done: boolean, first: boolean) => (
+  const renderRow = (item: ShoppingItem, done: boolean, first: boolean) => {
+    const note = done ? null : notes.get(item.id);
+    return (
     <TouchableOpacity
       key={item.id}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: done }}
       style={[styles.itemRow, !first && styles.itemRowBorder]}
       onPress={() => handleToggle(item.id)}
       onLongPress={() => openEdit(item)}
@@ -428,11 +606,28 @@ export default function ShoppingScreen() {
       <View style={[styles.checkbox, done && styles.checkboxChecked]}>
         {done ? <Text style={styles.checkMark}>✓</Text> : null}
       </View>
-      <Text style={[styles.itemName, done && styles.itemNameDone]} numberOfLines={2}>{item.name}</Text>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.itemName, done && styles.itemNameDone]} numberOfLines={2}>{item.name}</Text>
+        {note ? <Text style={[styles.itemNote, { color: note.have ? colors.amberText : colors.accentText }]} numberOfLines={1}>{note.text}</Text> : null}
+      </View>
       {item.quantity && !done ? (
-        <Text style={styles.itemMeta}>{item.quantity}{item.unit ? ` ${item.unit}` : ''}</Text>
+        <Text style={styles.itemMeta}>{amountText(item)}</Text>
       ) : null}
     </TouchableOpacity>
+    );
+  };
+
+  const suggestionChips = suggestions.length > 0 && (
+    <View>
+      <Text style={styles.recentTitle}>Recently used up</Text>
+      <View style={styles.chipWrap}>
+        {suggestions.map(n => (
+          <TouchableOpacity key={n} style={[styles.chip, { backgroundColor: colors.chipBg }]} onPress={() => addItem({ name: n })} activeOpacity={0.8} accessibilityLabel={`Add ${n}`}>
+            <Text style={[styles.chipText, { color: colors.accentText }]}>+ {n}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+    </View>
   );
 
   return (
@@ -450,56 +645,77 @@ export default function ShoppingScreen() {
             </Text>
             {householdId && <Text style={styles.householdBadge}>Shared with your household</Text>}
           </View>
-          <HeaderAddButton onPress={() => openAdd()} accessibilityLabel="Add to shopping list" />
+          <TouchableOpacity
+            style={styles.shareBtn}
+            onPress={() => setShareView('menu')}
+            disabled={items.length === 0}
+            accessibilityRole="button"
+            accessibilityLabel="Share list"
+          >
+            <Ionicons name="share-outline" size={23} color={items.length === 0 ? colors.textMuted : colors.text} />
+          </TouchableOpacity>
         </View>
         </Animated.View>
 
         <Animated.View style={{ flex: 1, opacity: cardsOpacity, transform: [{ translateY: cardsTranslateY }] }}>
+        {/* Quick add, progress and sort stay put while the list scrolls */}
+        <View style={styles.topBar}>
+          <View style={styles.quickRow}>
+            <TextInput
+              ref={quickRef}
+              style={styles.quickInput}
+              placeholder="Add an item, like 2 lbs chicken"
+              placeholderTextColor={colors.placeholder}
+              keyboardAppearance={isDark ? 'dark' : 'light'}
+              accessibilityLabel="Add an item"
+              value={quickText}
+              onChangeText={v => { setQuickText(v); setQuickNote(''); }}
+              onSubmitEditing={handleQuickAdd}
+              submitBehavior="submit"
+              blurOnSubmit={false}
+              returnKeyType="done"
+            />
+            <TouchableOpacity style={styles.quickBtn} onPress={handleQuickAdd} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel="Add" hitSlop={6}>
+              <Ionicons name="add" size={24} color={colors.btnPrimaryText} />
+            </TouchableOpacity>
+          </View>
+          {quickNote ? <Text style={styles.quickNote} accessibilityLiveRegion="polite">{quickNote}</Text> : null}
+          {items.length > 0 && (
+            <View style={styles.progressRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.progressText}>Got <Text style={styles.progressCount}>{checkedCount} of {items.length}</Text></Text>
+                <View style={styles.progressTrack}>
+                  <View style={[styles.progressFill, { width: `${(checkedCount / items.length) * 100}%` }]} />
+                </View>
+              </View>
+              <TouchableOpacity style={styles.sortBtn} onPress={nextSort} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel={`Sorted ${SORT_LABEL[sortMode]}. Tap to change.`} hitSlop={6}>
+                <Text style={styles.sortText}>{SORT_LABEL[sortMode]}</Text>
+                <Ionicons name="swap-vertical" size={14} color={colors.textSub} />
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+
         <View style={{ flex: 1 }}>
           <ScrollView
-            contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 30, gap: 16, paddingBottom: tabSpace + 24 }}
+            contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 18, gap: 16, paddingBottom: tabSpace + (checkedCount > 0 || toast ? 90 : 24) }}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
             {items.length === 0 ? (
               <View style={styles.emptyState}>
-                <Text style={styles.emptyTitle}>Your list is empty</Text>
-                <Text style={styles.emptySub}>Tap + to add something, or add ingredients from a recipe.</Text>
-                {suggestions.length > 0 && (
-                  <>
-                    <Text style={[styles.groupLabel, { marginTop: 24, marginLeft: 0 }]}>Recently used up</Text>
-                    <View style={styles.chipWrap}>
-                      {suggestions.map(n => (
-                        <TouchableOpacity key={n} style={[styles.chip, raised(isDark), { backgroundColor: colors.surface }]} onPress={() => addItems([{ name: n }])} activeOpacity={0.8}>
-                          <Text style={styles.chipText}>+ {n}</Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                  </>
-                )}
+                <Text style={styles.emptyTitle}>{loadState === 'failed' ? "Couldn't load your list" : loadState === 'loading' ? 'Loading your list…' : 'Your list is empty'}</Text>
+                <Text style={styles.emptySub}>{loadState === 'loading' ? '' : loadState === 'failed' ? 'Your household shares this list, so it needs the internet. Check your connection and come back.' : 'Type something above, or add ingredients from a recipe.'}</Text>
+                {loadState === 'ok' && suggestionChips ? <View style={{ marginTop: 28 }}>{suggestionChips}</View> : null}
               </View>
             ) : (
             <>
-            {/* Sort */}
-            {unchecked.length > 1 && (
-              <View style={[styles.sortRow, { backgroundColor: colors.surfaceAlt }]}>
-                {([['aisle', 'By aisle'], ['recipe', 'By recipe'], ['alpha', 'A–Z']] as [SortMode, string][]).map(([key, label]) => (
-                  <TouchableOpacity
-                    key={key}
-                    style={[styles.sortBtn, sortMode === key && [{ backgroundColor: colors.surface }, raised(isDark)]]}
-                    onPress={() => changeSort(key)}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={[styles.sortText, { color: sortMode === key ? colors.text : colors.textSub }]}>{label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            )}
+            {suggestionChips}
 
             {/* To get, grouped by the chosen sort */}
             {sections.map(([title, group]) => (
               <View key={title}>
-                <Text style={styles.groupLabel}>{title}</Text>
+                <Text style={styles.groupTitle}>{title} <Text style={styles.groupCount}>{group.length}</Text></Text>
                 <View style={styles.group}>
                   {group.map((item, i) => renderRow(item, false, i === 0))}
                 </View>
@@ -510,7 +726,7 @@ export default function ShoppingScreen() {
             {checked.length > 0 && (
               <View>
                 <View style={styles.groupHeaderRow}>
-                  <Text style={[styles.groupLabel, { marginBottom: 0 }]}>Got it · {checked.length}</Text>
+                  <Text style={[styles.groupTitle, { marginBottom: 0 }]}>Got it <Text style={styles.groupCount}>{checked.length}</Text></Text>
                   <TouchableOpacity onPress={handleClearChecked} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
                     <Text style={styles.groupAction}>Clear</Text>
                   </TouchableOpacity>
@@ -521,24 +737,10 @@ export default function ShoppingScreen() {
               </View>
             )}
 
-            {/* Footer */}
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
-              <TouchableOpacity
-                style={[styles.footerBtn, raisedGreen(isDark, 'sm'), { backgroundColor: colors.btnPrimary, flex: 1 }]}
-                onPress={() => setShareView('menu')}
-                activeOpacity={0.8}
-              >
-                <Text style={{ fontSize: 14, color: 'white', fontWeight: '700' }}>Share list</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.footerBtn, raised(isDark), { backgroundColor: colors.surface, flex: 1 }]}
-                onPress={handleClearAll}
-                activeOpacity={0.8}
-              >
-                <Text style={{ fontSize: 14, color: colors.textSub, fontWeight: '600' }}>Clear all</Text>
-              </TouchableOpacity>
-            </View>
-            <Text style={styles.hint}>Tap an item to check it off. Hold it to edit.</Text>
+            <Text style={styles.hint}>Tap to check off. Hold to edit.</Text>
+            <TouchableOpacity onPress={handleClearAll} style={styles.clearAll} accessibilityRole="button">
+              <Text style={styles.groupAction}>Clear all</Text>
+            </TouchableOpacity>
             </>
             )}
           </ScrollView>
@@ -547,25 +749,38 @@ export default function ShoppingScreen() {
         </View>
         </Animated.View>
 
+        {toast ? (
+          <View style={[styles.toast, { bottom: tabSpace + 14 }]} accessibilityLiveRegion="polite">
+            <Text style={styles.toastText}>{toast.text}</Text>
+            {toast.link && (
+              <TouchableOpacity style={styles.toastBtn} onPress={() => { setToast(null); router.navigate('/(tabs)' as any); }} accessibilityRole="link" accessibilityLabel="See it in Inventory">
+                <Text style={styles.toastLink}>See it</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        ) : checkedCount > 0 ? (
+          <>
+            <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: tabSpace + 86 }}>
+              <EdgeFade color={colors.bg} edge="bottom" height={tabSpace + 86} />
+            </View>
+            <TouchableOpacity
+              style={[styles.awayBar, raisedGreen(isDark), { bottom: tabSpace + 14 }]}
+              onPress={openPutAway}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+            >
+              <Text style={styles.addConfirmText}>Put away {checkedCount} item{checkedCount === 1 ? '' : 's'}</Text>
+            </TouchableOpacity>
+          </>
+        ) : null}
+
         {drawerEl}
       </Animated.View>
 
-      {/* ── Add item ── */}
+      {/* ── Edit item ── */}
       <BottomSheet visible={addVisible} onClose={() => setAddVisible(false)}>
         <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" bounces={false} style={{ flexGrow: 0 }}>
-        <Text style={styles.modalTitle}>{editingId ? 'Edit item' : 'Add item'}</Text>
-        {!editingId && suggestions.length > 0 && !newName.trim() && (
-          <View style={{ marginBottom: 12 }}>
-            <Text style={styles.inputLabel}>Recently used up</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 4 }} keyboardShouldPersistTaps="handled">
-              {suggestions.map(n => (
-                <TouchableOpacity key={n} style={[styles.chip, raised(isDark), { backgroundColor: colors.surface }]} onPress={() => setNewName(n)} activeOpacity={0.8}>
-                  <Text style={styles.chipText}>{n}</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          </View>
-        )}
+        <Text style={styles.modalTitle}>Edit item</Text>
         <Text style={styles.inputLabel}>Item name</Text>
         <TextInput
           style={[styles.input, nameError && styles.inputError]}
@@ -574,7 +789,6 @@ export default function ShoppingScreen() {
           keyboardAppearance={isDark ? 'dark' : 'light'}
           value={newName}
           onChangeText={v => { setNewName(v); if (v.trim()) setNameError(false); }}
-          autoFocus={!editingId}
           returnKeyType="next"
         />
         {nameError ? <Text style={styles.fieldError}>Enter an item name</Text> : null}
@@ -585,7 +799,7 @@ export default function ShoppingScreen() {
             <Text style={styles.stepText}>−</Text>
           </TouchableOpacity>
           <TextInput
-            style={[styles.input, styles.stepInput, nudge && !newQty.trim() && styles.inputNudge]}
+            style={[styles.input, styles.stepInput]}
             placeholder="–"
             placeholderTextColor={colors.placeholder}
           keyboardAppearance={isDark ? 'dark' : 'light'}
@@ -597,7 +811,6 @@ export default function ShoppingScreen() {
             <Text style={styles.stepText}>+</Text>
           </TouchableOpacity>
         </View>
-        {nudge && !newQty.trim() ? <Text style={styles.fieldNudge}>How many? (optional)</Text> : null}
 
         {/* Unit: pick one */}
         <Text style={[styles.inputLabel, { marginTop: 14 }]}>Unit</Text>
@@ -607,7 +820,7 @@ export default function ShoppingScreen() {
             return (
               <TouchableOpacity
                 key={u}
-                style={[styles.chip, raised(isDark), { backgroundColor: on ? colors.btnPrimary : colors.surface }, nudge && !newUnit && styles.chipNudge]}
+                style={[styles.chip, raised(isDark), { backgroundColor: on ? colors.btnPrimary : colors.surface }]}
                 onPress={() => setNewUnit(on ? '' : u)}
                 activeOpacity={0.8}
               >
@@ -616,10 +829,9 @@ export default function ShoppingScreen() {
             );
           })}
         </ScrollView>
-        {nudge && !newUnit.trim() ? <Text style={styles.fieldNudge}>Pick a unit (optional)</Text> : null}
         {/* Soft check: a unit that doesn't usually fit this item ("1 can of butter") */}
         {(() => {
-          const warn = nudge ? unitWarning(newName, newUnit) : null;
+          const warn = unitWarning(newName, newUnit);
           if (!warn) return null;
           return (
             <View style={styles.unitWarn}>
@@ -640,7 +852,7 @@ export default function ShoppingScreen() {
           activeOpacity={0.8}
         >
           <Text style={styles.addConfirmText}>
-            {editingId ? 'Save' : nudge && (!newQty.trim() || !newUnit.trim() || unitWarning(newName, newUnit)) ? 'Add anyway' : 'Add to list'}
+            Save
           </Text>
         </TouchableOpacity>
         {editingId && (
@@ -649,6 +861,61 @@ export default function ShoppingScreen() {
           </TouchableOpacity>
         )}
         </ScrollView>
+      </BottomSheet>
+
+      {/* ── Put away ── */}
+      <BottomSheet visible={awayOpen} onClose={() => { if (!puttingRef.current) setAwayOpen(false); }}>
+        <Text style={[styles.modalTitle, { marginBottom: 4 }]}>Put away your groceries</Text>
+        <Text style={styles.awaySub}>Tap a spot or a date to change it. Dates are estimates, so check the package.</Text>
+        <ScrollView showsVerticalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 1 }}>
+          <View style={[styles.group, { marginBottom: 4 }]}>
+            {checked.map((item, i) => {
+              const spot = spotFor(item);
+              const date = spot === 'skip' ? null : dateFor(item, spot);
+              const amount = item.quantity ? `${amountText(item)} · ` : '';
+              const open = awayDateOpen === item.id;
+              return (
+                <View key={item.id} style={[{ paddingVertical: 8 }, i > 0 && styles.itemRowBorder]}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <TouchableOpacity
+                      style={styles.awayName}
+                      disabled={!date}
+                      onPress={() => { LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut); setAwayDateOpen(open ? null : item.id); }}
+                      activeOpacity={0.7}
+                      accessibilityLabel={date ? `${item.name}, good until ${friendlyDate(date)}. Tap to change the date.` : `${item.name}, won't be added`}
+                    >
+                      <Text style={styles.awayTitle} numberOfLines={2}>{item.name}</Text>
+                      <Text style={styles.awayMeta}>
+                        {date
+                          ? <>{amount}good until <Text style={styles.awayDate}>{shortDate(date)}</Text></>
+                          : isFood(item.name) ? "Won't be added" : "Not food, so it won't be added"}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={styles.spotBtn} onPress={() => nextSpot(item)} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel={`${item.name}: ${SPOT_LABEL[spot]}. Tap to change.`}>
+                      <Text style={[styles.spotText, spot === 'skip' && { color: colors.textSub }]}>{SPOT_LABEL[spot]}</Text>
+                    </TouchableOpacity>
+                  </View>
+                  {open && spot !== 'skip' && (
+                    <View style={{ marginTop: 6, marginBottom: 4 }}>
+                      <DateQuickPick value={date} location={spot} onChange={iso => setAwayDate(prev => ({ ...prev, [item.id]: iso }))} colors={colors} isDark={isDark} />
+                    </View>
+                  )}
+                </View>
+              );
+            })}
+          </View>
+        </ScrollView>
+        <TouchableOpacity
+          style={[styles.addConfirmBtn, raisedGreen(isDark), { backgroundColor: colors.btnPrimary, marginTop: 14, opacity: putting || checkedCount === 0 ? 0.6 : 1 }]}
+          onPress={putAway}
+          disabled={putting || checkedCount === 0}
+          activeOpacity={0.85}
+        >
+          <Text style={styles.addConfirmText}>{putting ? 'Putting away…' : awayFood > 0 ? `Add ${awayFood} to Inventory` : 'Clear from list'}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.keepBtn} onPress={() => setAwayOpen(false)} disabled={putting} activeOpacity={0.7}>
+          <Text style={{ fontSize: 14, fontWeight: '600', color: colors.textSub }}>Keep shopping</Text>
+        </TouchableOpacity>
       </BottomSheet>
 
       {/* ── Off-screen capture target — always mounted, never interactive ── */}
@@ -807,7 +1074,8 @@ function createStyles(c: ThemeColors, isDark = false) {
     emptyTitle:  { fontSize: 20, fontWeight: '700', color: c.text, marginBottom: 8, fontFamily: 'Fraunces_600SemiBold' },
     emptySub:    { fontSize: 14, color: c.textSub, textAlign: 'center', lineHeight: 21 },
 
-    groupLabel:     { fontSize: 11, fontWeight: '700', color: c.textMuted, letterSpacing: 1.1, textTransform: 'uppercase', marginBottom: 8, marginLeft: 6 },
+    groupTitle:     { fontSize: 15, fontWeight: '700', color: c.text, marginBottom: 8, marginLeft: 4 },
+    groupCount:     { fontSize: 13, fontWeight: '400', color: c.textSub },
     groupHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, marginHorizontal: 6 },
     groupAction:    { fontSize: 13, fontWeight: '600', color: c.textSub },
     group:          { backgroundColor: c.surface, borderRadius: 16, paddingHorizontal: 14, ...raised(isDark, 'md') },
@@ -817,21 +1085,50 @@ function createStyles(c: ThemeColors, isDark = false) {
     checkbox:       { width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: c.textMuted, alignItems: 'center', justifyContent: 'center' },
     checkboxChecked:{ backgroundColor: c.btnPrimary, borderColor: c.btnPrimary },
     checkMark:      { fontSize: 12, color: 'white', fontWeight: '800', lineHeight: 15 },
-    itemName:       { fontSize: 15, fontWeight: '500', color: c.text, flex: 1 },
+    itemName:       { fontSize: 15, fontWeight: '500', color: c.text },
+    itemNote:       { fontSize: 12, lineHeight: 16, marginTop: 1 },
     itemNameDone:   { textDecorationLine: 'line-through', color: c.textMuted },
     itemMeta:       { fontSize: 13, color: c.textSub },
 
-    sortRow:    { flexDirection: 'row', borderRadius: 14, padding: 4, marginTop: -4 },
-    sortBtn:    { flex: 1, paddingVertical: 8, borderRadius: 11, alignItems: 'center' },
-    sortText:   { fontSize: 13, fontWeight: '600' },
-    chipWrap:   { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
+    shareBtn:      { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    topBar:        { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 6, gap: 10 },
+    quickRow:      { flexDirection: 'row', alignItems: 'center', minHeight: 50, paddingLeft: 14, paddingRight: 7, borderRadius: 14, backgroundColor: c.surface, ...raised(isDark) },
+    quickInput:    { flex: 1, minWidth: 0, fontSize: 15, color: c.inputText, paddingVertical: 12 },
+    quickBtn:      { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: c.btnPrimary },
+    quickNote:     { fontSize: 12, color: c.amberText, marginLeft: 4, marginTop: -4 },
+    progressRow:   { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    progressText:  { fontSize: 13, color: c.textSub },
+    progressCount: { fontWeight: '700', color: c.text },
+    progressTrack: { height: 6, borderRadius: 3, marginTop: 5, backgroundColor: c.border, overflow: 'hidden' },
+    progressFill:  { height: 6, borderRadius: 3, backgroundColor: c.btnPrimary },
+    sortBtn:       { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36, paddingHorizontal: 12, borderRadius: 12, backgroundColor: c.surface, ...raised(isDark) },
+    sortText:      { fontSize: 12, fontWeight: '600', color: c.textSub },
+    recentTitle:   { fontSize: 13, fontWeight: '600', color: c.text, marginBottom: 8, marginLeft: 4 },
+    clearAll:      { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, marginTop: -8 },
+
+    awayBar:    { position: 'absolute', left: 16, right: 16, minHeight: 50, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: c.btnPrimary },
+    toast:      { position: 'absolute', left: 16, right: 16, minHeight: 50, paddingLeft: 16, paddingRight: 6, borderRadius: 16, flexDirection: 'row', alignItems: 'center', backgroundColor: c.btnPrimary },
+    toastText:  { flex: 1, fontSize: 14, color: c.btnPrimaryText },
+    toastBtn:   { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
+    toastLink:  { fontSize: 14, fontWeight: '700', color: c.btnPrimaryText, textDecorationLine: 'underline' },
+
+    awaySub:    { fontSize: 13, lineHeight: 18, color: c.textSub, marginBottom: 14 },
+    awayName:   { flex: 1, minHeight: 44, justifyContent: 'center' },
+    awayTitle:  { fontSize: 15, fontWeight: '600', color: c.text },
+    awayMeta:   { fontSize: 12, lineHeight: 17, color: c.textSub, marginTop: 1 },
+    awayDate:   { textDecorationLine: 'underline', color: c.accentText },
+    spotBtn:    { minHeight: 44, minWidth: 84, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.bg, alignItems: 'center', justifyContent: 'center' },
+    spotText:   { fontSize: 13, fontWeight: '600', color: c.text },
+    keepBtn:    { minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
+
+    chipWrap:   { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     chip:       { borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8 },
     chipText:   { fontSize: 13, fontWeight: '600', color: c.textSub },
-    chipNudge:  { borderColor: '#D69A2D' },
+
     stepRow:    { flexDirection: 'row', alignItems: 'center', gap: 10 },
     stepBtn:    { width: 46, height: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
     stepText:   { fontSize: 22, fontWeight: '500', color: c.text, lineHeight: 26 },
-    stepInput:  { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '600' },
+    stepInput:  { flex: 1, minWidth: 0, textAlign: 'center', fontSize: 17, fontWeight: '600' },
     unitWarn:   { marginTop: 6 },
     hint:       { fontSize: 12, color: c.textMuted, textAlign: 'center', marginTop: -4 },
     footerBtn:  { paddingHorizontal: 16, paddingVertical: 13, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
@@ -841,7 +1138,7 @@ function createStyles(c: ThemeColors, isDark = false) {
     input:          { backgroundColor: c.inputBg, borderWidth: 1, borderColor: c.inputBorder, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, color: c.inputText },
     inputError:     { borderColor: '#E0574A' },
     fieldError:     { fontSize: 11, color: c.dangerText, marginTop: 4 },
-    inputNudge:     { borderColor: '#D69A2D' },
+
     fieldNudge:     { fontSize: 11, color: c.amberText, marginTop: 4 },
     addConfirmBtn:  { borderRadius: 14, paddingVertical: 14, alignItems: 'center', marginTop: 18 },
     addConfirmText: { color: '#fff', fontWeight: '700', fontSize: 15 },

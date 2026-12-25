@@ -7,14 +7,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useTheme } from './context/theme';
 import { useAuth } from './context/auth';
 import { loadDraftsBySession, updateDraft, deleteSessionDrafts, draftToSyncItem, type DraftItem } from './lib/draft-items';
-import { pushItems } from './lib/sync';
-import { HOUSEHOLD_KEY } from './lib/household';
-import { rescheduleExpiryNotifications } from './lib/notifications';
+import { saveToInventory } from './lib/save-to-inventory';
 import { raised, raisedGreen } from '@/components/raised';
 import { showAlert } from '@/components/dialog';
 import DateQuickPick from '@/components/date-quick-pick';
@@ -211,23 +208,7 @@ export default function ReceiptReviewScreen() {
     }
     setSaving(true);
     try {
-      const householdId = await AsyncStorage.getItem(HOUSEHOLD_KEY);
-      const existing: any[] = JSON.parse(await AsyncStorage.getItem('gogood_items') ?? '[]');
-      const newItems = visibleDrafts.map(d => draftToSyncItem(d));
-      const all = [...existing, ...newItems];
-
-      await AsyncStorage.setItem('gogood_items', JSON.stringify(all));
-
-      if (user?.id) {
-        // Send the whole kitchen, not just the new items: the sync treats anything
-        // missing from the list as removed, which would wipe the rest on the server.
-        pushItems(all, user.id, householdId ?? undefined).catch(() => {});
-      }
-
-      const notifItems = all
-        .filter(i => i.expiryDate)
-        .map((i: any) => ({ id: Number(i.id), name: i.baseName || i.name, icon: i.icon, expiryDate: i.expiryDate }));
-      rescheduleExpiryNotifications(notifItems, true).catch(() => {});
+      const newItems = await saveToInventory(visibleDrafts.map(d => draftToSyncItem(d)), user?.id);
 
       if (sessionId) deleteSessionDrafts(sessionId).catch(() => {});
 

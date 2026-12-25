@@ -37,6 +37,7 @@ import { raised, raisedGreen } from '@/components/raised';
 import FoodIcon from '@/components/food-icon';
 import ScanStatusStrip from '@/components/scan-status-strip';
 import { showAlert } from '@/components/dialog';
+import { askAiConsent } from '../lib/ai-consent';
 import MiniCalendar from '@/components/mini-calendar';
 import {
   suggestLocation, suggestUnit, dateInDays, friendlyDate, relativeDays, quickExpiryChoices,
@@ -1819,6 +1820,7 @@ export default function FridgeScreen() {
     locationHint: Category | null = null,
     welcome = false,   // the new-account "Snap your food" photo
   ) => {
+    if (!(await askAiConsent())) return;
     const isPhoto = mode !== 'receipt'; // photo of items or of several labels
     const abort = new AbortController();
     try {
@@ -2037,6 +2039,11 @@ export default function FridgeScreen() {
       if (onDeviceDate) {
         setForm(f => ({ ...f, expiryDate: onDeviceDate }));
         showToast('Expiry date captured');
+        setScanning(false);
+        return;
+      }
+      if (!(await askAiConsent())) {
+        showAlert("Couldn't read the date", 'Pick the date on the calendar instead.');
         setScanning(false);
         return;
       }

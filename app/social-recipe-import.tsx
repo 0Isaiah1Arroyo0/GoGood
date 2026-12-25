@@ -28,6 +28,7 @@ import MacroBar from '@/components/macro-bar';
 import CollectionPicker from '@/components/collection-picker';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { showAlert } from '@/components/dialog';
+import { askAiConsent } from './lib/ai-consent';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -194,6 +195,8 @@ export default function SocialRecipeImportScreen() {
         return;
       }
     }
+
+    if (!(await askAiConsent())) return;
 
     setState('loading');
     const reqId = ++requestRef.current;

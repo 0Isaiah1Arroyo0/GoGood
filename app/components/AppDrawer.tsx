@@ -18,6 +18,7 @@ import { useTheme, type ThemeColors } from '../context/theme';
 import { useSubscription } from '../context/subscription';
 import { requestNotificationPermission, rescheduleExpiryNotifications } from '../lib/notifications';
 import { supabase } from '../lib/supabase';
+import { askAiConsent, hasAiConsent, removeAiConsent } from '../lib/ai-consent';
 import { raised, raisedGreen } from '@/components/raised';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import BottomSheet from '@/components/bottom-sheet';
@@ -204,6 +205,15 @@ export function useAppDrawer() {
     supabase.from('profiles').select('insights_opt_out').eq('id', user.id).maybeSingle()
       .then(({ data }) => { if (data) setShareInsights(!data.insights_opt_out); }, () => {});
   }, [user?.id]);
+  // Permission to send scans, Good Bot chats and recipe imports to the AI
+  const [aiAllowed, setAiAllowed] = useState(false);
+  // Refreshed each time the menu opens: it may have been allowed from a scan or Good Bot
+  useEffect(() => { if (visible) hasAiConsent().then(setAiAllowed); }, [visible]);
+  const toggleAi = async (on: boolean) => {
+    if (on) { setAiAllowed(await askAiConsent()); return; }
+    setAiAllowed(false);
+    await removeAiConsent();
+  };
   const toggleInsights = (on: boolean) => {
     setShareInsights(on);
     if (user?.id) supabase.from('profiles').update({ insights_opt_out: !on }).eq('id', user.id).then(() => {}, () => {});
@@ -572,6 +582,9 @@ export function useAppDrawer() {
                   right={<Switch value={biometricEnabled} onValueChange={toggleBiometric} trackColor={{ false: '#ddd', true: '#1D9E75' }} thumbColor="white" />} />
                 <MenuRow icon="moon-outline" label="Dark mode" colors={colors} onPress={toggleTheme}
                   right={<Switch value={isDark} onValueChange={toggleTheme} trackColor={{ false: '#ddd', true: '#1D9E75' }} thumbColor="white" />} />
+                <MenuRow icon="sparkles-outline" label="AI features" sub="Photo scans, Good Bot and recipe imports" colors={colors}
+                  onPress={() => toggleAi(!aiAllowed)}
+                  right={<Switch value={aiAllowed} onValueChange={toggleAi} trackColor={{ false: '#ddd', true: '#1D9E75' }} thumbColor="white" />} />
                 <MenuRow icon="analytics-outline" label="Anonymous food trends" sub="Include my activity in combined, anonymous reports" colors={colors}
                   onPress={() => toggleInsights(!shareInsights)}
                   right={<Switch value={shareInsights} onValueChange={toggleInsights} trackColor={{ false: '#ddd', true: '#1D9E75' }} thumbColor="white" />} />

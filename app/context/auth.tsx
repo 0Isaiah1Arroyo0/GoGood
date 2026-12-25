@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Session, User, AuthError } from '@supabase/supabase-js';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
+import { AI_CONSENT_KEY } from '../lib/ai-consent';
 import { registerForPushNotificationsAsync } from '../lib/notifications';
 
 const USER_STORAGE_KEYS = [
@@ -31,6 +32,7 @@ const USER_STORAGE_KEYS = [
   'gogood_put_away_ids',
   'gogood_snap_card_dismissed',
   'gogood_item_history',
+  AI_CONSENT_KEY,
 ];
 
 async function clearLocalUserData() {

@@ -39,6 +39,7 @@ import CollectionPicker from '@/components/collection-picker';
 import { parseIngredients, matchIngredients } from '../lib/recipe-inventory';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { DialogHost, showAlert } from '@/components/dialog';
+import { askAiConsent } from '../lib/ai-consent';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -485,6 +486,7 @@ export default function GoodBotScreen() {
     if (!canAsk) { explainLimit(); return; }
     const t = text.trim();
     if (!t || loading) return;
+    if (!(await askAiConsent())) return; // their message stays in the box
     setInput('');
     setLoading(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -541,8 +543,9 @@ export default function GoodBotScreen() {
   // Which suggestion group is open (null = showing the three choices)
   const [suggestGroup, setSuggestGroup] = useState<string | null>(null);
 
-  const chooseSuggestion = (prompt: string) => {
+  const chooseSuggestion = async (prompt: string) => {
     if (!canAsk) { explainLimit(); return; }
+    if (!(await askAiConsent())) return;
     Haptics.selectionAsync();
     setSuggestionChosen(true);
     send(prompt);
